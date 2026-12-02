@@ -1,0 +1,52 @@
+{
+  "name": "shield-remote-pebble",
+  "author": "NicolasDaLuzDuque",
+  "version": "0.1.0",
+  "keywords": [
+    "pebble-app"
+  ],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Shield Remote",
+    "uuid": "1dd12196-358a-4b5f-bc93-83e7e9315b48",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "emery"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "messageKeys": [
+      "Action",
+      "RequestId",
+      "Result",
+      "Connection",
+      "Foreground",
+      "Shortcuts",
+      "Reset"
+    ],
+    "resources": {
+      "media": [
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
+          "file": "images/menu-icon.png",
+          "menuIcon": true
+        }
+      ]
+    },
+    "capabilities": [
+      "configurable"
+    ],
+    "usesPermissions": [
+      {
+        "name": "LocalNetwork",
+        "reason": "Control TV Remote on your home network",
+        "required": true
+      }
+    ]
+  },
+  "license": "MIT"
+}

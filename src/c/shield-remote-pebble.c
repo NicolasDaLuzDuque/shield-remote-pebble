@@ -1,0 +1,482 @@
+#include <pebble.h>
+#include <stdlib.h>
+
+// AppMessage action and result IDs are shared with src/pkjs/remote.js.
+typedef enum {
+  HELLO = -1, REFRESH = 0, PLAY_PAUSE, VOLUME_UP, VOLUME_DOWN, MUTE,
+  TV_UP, TV_DOWN, TV_LEFT, TV_RIGHT, TV_OK, TV_BACK, TV_HOME, REWIND, FAST_FORWARD,
+  LAUNCH_FIRST = 101,
+  OPEN_MORE = 200, OPEN_NAV, OPEN_APPS, OPEN_TV_MENU
+} Action;
+
+typedef enum {
+  CONFIGURED = 1, MISSING, ONLINE, ASLEEP, UNREACHABLE, ADB_DOWN, DENIED,
+  INVALID, TIMEOUT, REJECTED
+} Result;
+
+typedef enum { MEDIA, MORE, NAV, APPS, TV_MENU } Page;
+
+typedef struct {
+  GRect rect;
+  const char *label;
+  Action action;
+} Control;
+
+typedef struct {
+  const char *label;
+  Action action;
+} Item;
+
+static const Item MORE_ITEMS[] = {
+  {"TV navigation", OPEN_NAV}, {"Apps", OPEN_APPS}, {"Refresh status", REFRESH},
+  {"Rewind", REWIND}, {"Fast forward", FAST_FORWARD},
+};
+static const Item TV_ITEMS[] = {{"TV Back", TV_BACK}, {"TV Home", TV_HOME}};
+static const char *const APP_NAMES[] = {
+  "Kodi", "Netflix", "YouTube", "Prime Video", "Disney+", "Spotify", "Settings",
+};
+
+#define MAX_CONTROLS 9
+#define QUEUE_SIZE 5
+#define VISIBLE_ROWS 4
+
+static Window *window;
+static Layer *surface;
+static Page page;
+static int selection;
+static char shortcuts[8] = "123";
+static char foreground[41];
+static const char *feedback = "";
+static bool bluetooth;
+static Result connection;
+static bool companion_ready;
+static AppTimer *hello_timer;
+static unsigned hello_attempts;
+static AppTimer *command_timer;
+static int32_t serial;
+static int32_t pending_id;
+static Action pending_action;
+static Action queue[QUEUE_SIZE];
+static unsigned queue_length;
+static Control controls[MAX_CONTROLS];
+static unsigned control_count;
+static bool touch_down;
+static GPoint touch_start;
+
+static void redraw(void) { layer_mark_dirty(surface); }
+static void next_command(void);
+static void choose(Action action);
+
+static const char *connection_text(void) {
+  if (!bluetooth) return "Phone disconnected";
+  switch (connection) {
+    case CONFIGURED: return "Checking TV Remote";
+    case MISSING: return "Set Shield IP in Pebble";
+    case ONLINE: return "TV Remote ready";
+    case ASLEEP: return "Shield display off";
+    case UNREACHABLE: return "TV Remote unreachable";
+    case ADB_DOWN: return "Shield ADB disconnected";
+    case DENIED: return "Check LAN permission";
+    case INVALID: return "Unexpected reply";
+    case TIMEOUT: return "TV Remote timed out";
+    case REJECTED: return "TV Remote error";
+    default: return companion_ready ? "Checking TV Remote" : "Connecting to phone";
+  }
+}
+
+static void text(GContext *ctx, const char *value, const char *font,
+                 GRect rectangle, GColor color, GTextAlignment align) {
+  graphics_context_set_text_color(ctx, color);
+  graphics_draw_text(ctx, value, fonts_get_system_font(font), rectangle,
+                     GTextOverflowModeTrailingEllipsis, align, NULL);
+}
+
+static void control(GContext *ctx, Control button, bool highlighted) {
+  if (control_count < MAX_CONTROLS) controls[control_count++] = button;
+  graphics_context_set_fill_color(ctx, highlighted ? GColorLightGray : GColorOxfordBlue);
+  graphics_fill_rect(ctx, button.rect, 6, GCornersAll);
+  GRect label_rect = button.rect;
+  label_rect.origin.y += (button.rect.size.h - 23) / 2;
+  label_rect.size.h = 23;
+  text(ctx, button.label, FONT_KEY_GOTHIC_18_BOLD, label_rect,
+       highlighted ? GColorBlack : GColorWhite, GTextAlignmentCenter);
+}
+
+static int item_count(void) {
+  switch (page) {
+    case MORE: return ARRAY_LENGTH(MORE_ITEMS);
+    case TV_MENU: return ARRAY_LENGTH(TV_ITEMS);
+    case APPS: return strlen(shortcuts);
+    default: return 0;
+  }
+}
+
+static Item item_at(int index) {
+  if (page == MORE) return MORE_ITEMS[index];
+  if (page == TV_MENU) return TV_ITEMS[index];
+  int app = shortcuts[index] - '1';
+  return (Item){APP_NAMES[app], LAUNCH_FIRST + app};
+}
+
+static const char *title(void) {
+  switch (page) {
+    case MORE: return "More controls";
+    case NAV: return "TV navigation";
+    case APPS: return "Apps";
+    case TV_MENU: return "TV Back / Home";
+    default: return "Shield Remote";
+  }
+}
+
+static void draw_media(GContext *ctx) {
+  const Control media[] = {
+    {GRect(12, 72, 176, 38), "Play / Pause", PLAY_PAUSE},
+    {GRect(12, 116, 85, 34), "Volume −", VOLUME_DOWN},
+    {GRect(103, 116, 85, 34), "Volume +", VOLUME_UP},
+    {GRect(12, 156, 85, 32), "Mute", MUTE},
+    {GRect(103, 156, 85, 32), "More", OPEN_MORE},
+  };
+  for (unsigned i = 0; i < ARRAY_LENGTH(media); i++) control(ctx, media[i], i == 0);
+}
+
+static void draw_navigation(GContext *ctx) {
+  const Control nav[] = {
+    {GRect(71, 51, 58, 31), "Up", TV_UP},
+    {GRect(9, 86, 58, 31), "Left", TV_LEFT},
+    {GRect(71, 86, 58, 31), "OK", TV_OK},
+    {GRect(133, 86, 58, 31), "Right", TV_RIGHT},
+    {GRect(71, 121, 58, 31), "Down", TV_DOWN},
+    {GRect(9, 157, 85, 29), "TV Back", TV_BACK},
+    {GRect(106, 157, 85, 29), "TV Home", TV_HOME},
+  };
+  for (unsigned i = 0; i < ARRAY_LENGTH(nav); i++) control(ctx, nav[i], i == 2);
+}
+
+static void draw_menu(GContext *ctx) {
+  int count = item_count();
+  if (count == 0) {
+    text(ctx, "Enable shortcuts in\nPebble app settings", FONT_KEY_GOTHIC_18,
+         GRect(10, 90, 180, 52), GColorWhite, GTextAlignmentCenter);
+    return;
+  }
+  int first = selection >= VISIBLE_ROWS ? selection - VISIBLE_ROWS + 1 : 0;
+  for (int i = first; i < count && i < first + VISIBLE_ROWS; i++) {
+    Item item = item_at(i);
+    control(ctx, (Control){GRect(12, 55 + (i - first) * 34, 176, 30),
+                           item.label, item.action}, i == selection);
+  }
+  if (count > VISIBLE_ROWS) {
+    graphics_context_set_fill_color(ctx, GColorLightGray);
+    graphics_fill_rect(ctx, GRect(192, 55 + first * 117 / (count - VISIBLE_ROWS), 2, 15),
+                       0, GCornerNone);
+  }
+}
+
+static void draw(Layer *layer, GContext *ctx) {
+  control_count = 0;
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, layer_get_bounds(layer), 0, GCornerNone);
+  text(ctx, title(), FONT_KEY_GOTHIC_24_BOLD, GRect(8, 1, 184, 28),
+       GColorWhite, GTextAlignmentCenter);
+  GColor status_color = connection == ONLINE && bluetooth ? GColorCeleste : GColorLightGray;
+  text(ctx, connection_text(), FONT_KEY_GOTHIC_18, GRect(8, 27, 184, 21),
+       status_color, GTextAlignmentCenter);
+
+  if (page == MEDIA) {
+    text(ctx, foreground[0] ? foreground : "Foreground app unavailable",
+         FONT_KEY_GOTHIC_14, GRect(9, 48, 182, 20), GColorLightGray, GTextAlignmentCenter);
+    draw_media(ctx);
+  } else if (page == NAV) {
+    draw_navigation(ctx);
+  } else {
+    draw_menu(ctx);
+  }
+
+  const char *hint = "";
+  if (page == MEDIA) hint = "Hold SELECT: more · DOWN: mute";
+  if (page == NAV) hint = "Hold UP/DOWN: L/R · SELECT: menu";
+  text(ctx, hint, FONT_KEY_GOTHIC_14, GRect(2, 188, 196, 16),
+       GColorLightGray, GTextAlignmentCenter);
+  text(ctx, feedback, FONT_KEY_GOTHIC_18_BOLD, GRect(8, 204, 184, 22),
+       GColorWhite, GTextAlignmentCenter);
+}
+
+static void cancel_timer(AppTimer **timer) {
+  if (*timer) app_timer_cancel(*timer);
+  *timer = NULL;
+}
+
+static void reset_commands(void) {
+  cancel_timer(&command_timer);
+  pending_id = 0;
+  queue_length = 0;
+}
+
+static bool send(Action action, int32_t id) {
+  DictionaryIterator *outbox;
+  if (app_message_outbox_begin(&outbox) != APP_MSG_OK) return false;
+  dict_write_int32(outbox, MESSAGE_KEY_Action, action);
+  if (id > 0) dict_write_int32(outbox, MESSAGE_KEY_RequestId, id);
+  dict_write_end(outbox);
+  return app_message_outbox_send() == APP_MSG_OK;
+}
+
+static void no_reply(void *context) {
+  command_timer = NULL;
+  feedback = pending_action == REFRESH ? "Phone did not reply" : "Result unknown";
+  reset_commands();
+  redraw();
+}
+
+static void next_command(void) {
+  if (pending_id || !queue_length) return;
+  Action action = queue[0];
+  unsigned remaining = --queue_length;
+  memmove(queue, queue + 1, remaining * sizeof(queue[0]));
+  serial = serial == INT32_MAX ? 1 : serial + 1;
+  if (!send(action, serial)) {
+    feedback = "Phone busy. Try again";
+    reset_commands();
+    redraw();
+    return;
+  }
+  pending_id = serial;
+  pending_action = action;
+  command_timer = app_timer_register(6000, no_reply, NULL);
+  feedback = action == REFRESH ? "Checking…" : "Sending…";
+  redraw();
+}
+
+static void go(Page target) {
+  page = target;
+  selection = 0;
+  touch_down = false;
+  redraw();
+}
+
+static void choose(Action action) {
+  switch (action) {
+    case OPEN_MORE: go(MORE); return;
+    case OPEN_NAV: go(NAV); return;
+    case OPEN_APPS: go(APPS); return;
+    case OPEN_TV_MENU: go(TV_MENU); return;
+    default: break;
+  }
+  if (!bluetooth || !companion_ready) {
+    feedback = "Connect the Pebble app";
+  } else if (connection == MISSING) {
+    feedback = "Open watchapp settings";
+  } else if (queue_length == QUEUE_SIZE) {
+    feedback = "Busy. Try again";
+  } else {
+    queue[queue_length++] = action;
+    next_command();
+  }
+  redraw();
+}
+
+static void hello(void *context) {
+  hello_timer = NULL;
+  if (companion_ready || !bluetooth || hello_attempts >= 5) return;
+  hello_attempts++;
+  send(HELLO, 0);
+  hello_timer = app_timer_register(900, hello, NULL);
+}
+
+static void connection_changed(bool connected) {
+  bluetooth = connected;
+  companion_ready = false;
+  connection = 0;
+  foreground[0] = '\0';
+  reset_commands();
+  cancel_timer(&hello_timer);
+  feedback = connected ? "" : "Reconnect the phone";
+  if (connected) {
+    hello_attempts = 0;
+    hello_timer = app_timer_register(200, hello, NULL);
+  }
+  redraw();
+}
+
+static void read_foreground(DictionaryIterator *inbox) {
+  Tuple *value = dict_find(inbox, MESSAGE_KEY_Foreground);
+  if (value && value->type == TUPLE_CSTRING) {
+    snprintf(foreground, sizeof(foreground), "%s", value->value->cstring);
+  }
+}
+
+static void read_shortcuts(const Tuple *value) {
+  if (value->type != TUPLE_CSTRING || value->length > sizeof(shortcuts)) return;
+  const char *order = value->value->cstring;
+  for (const char *id = order; *id; id++) {
+    if (*id < '1' || *id > '0' + (int)ARRAY_LENGTH(APP_NAMES)) return;
+  }
+  snprintf(shortcuts, sizeof(shortcuts), "%s", order);
+  if (page == APPS) selection = 0;
+}
+
+static void receive(DictionaryIterator *inbox, void *context) {
+  Tuple *state = dict_find(inbox, MESSAGE_KEY_Connection);
+  Tuple *reset = dict_find(inbox, MESSAGE_KEY_Reset);
+  Tuple *order = dict_find(inbox, MESSAGE_KEY_Shortcuts);
+  Tuple *id = dict_find(inbox, MESSAGE_KEY_RequestId);
+  Tuple *result = dict_find(inbox, MESSAGE_KEY_Result);
+  if (!bluetooth) return;
+  if (reset) {
+    reset_commands();
+    foreground[0] = '\0';
+    feedback = "";
+  }
+  if (state) {
+    // A reply to a hello may race the startup probe. Keep the more specific result.
+    Result received = state->value->int32;
+    if (received != CONFIGURED || reset || !companion_ready || connection == MISSING) {
+      connection = received;
+    }
+    companion_ready = true;
+    cancel_timer(&hello_timer);
+    read_foreground(inbox);
+  }
+  if (order) read_shortcuts(order);
+
+  if (id && result && pending_id && id->value->int32 == pending_id) {
+    Result code = result->value->int32;
+    bool refresh = pending_action == REFRESH;
+    cancel_timer(&command_timer);
+    pending_id = 0;
+    if (code != ONLINE || refresh || connection != ASLEEP) connection = code;
+    if (refresh) read_foreground(inbox);
+    else if (pending_action == TV_HOME || pending_action >= LAUNCH_FIRST ||
+             code == UNREACHABLE || code == ADB_DOWN || code == TIMEOUT) {
+      foreground[0] = '\0';
+    }
+    if (code == ONLINE || (refresh && code == ASLEEP)) {
+      feedback = refresh ? "Status updated" : "Command sent";
+      next_command();
+    } else {
+      queue_length = 0;
+      feedback = !refresh && (code == TIMEOUT || code == UNREACHABLE || code == INVALID ||
+                 code == REJECTED) ? "Result unknown" : "";
+    }
+  }
+  redraw();
+}
+
+static void outbox_failed(DictionaryIterator *outbox, AppMessageResult reason, void *context) {
+  Tuple *id = dict_find(outbox, MESSAGE_KEY_RequestId);
+  if (id && pending_id && id->value->int32 == pending_id) {
+    feedback = pending_action == REFRESH ? "Could not reach phone" : "Result unknown";
+    reset_commands();
+    redraw();
+  }
+}
+
+static void select_click(ClickRecognizerRef recognizer, void *context) {
+  if (page == MEDIA) choose(PLAY_PAUSE);
+  else if (page == NAV) choose(TV_OK);
+  else if (item_count()) choose(item_at(selection).action);
+}
+
+static void select_hold(ClickRecognizerRef recognizer, void *context) {
+  if (page == MEDIA) choose(OPEN_MORE);
+  else if (page == NAV) choose(OPEN_TV_MENU);
+}
+
+static void vertical(int direction) {
+  if (page == MEDIA) choose(direction < 0 ? VOLUME_UP : VOLUME_DOWN);
+  else if (page == NAV) choose(direction < 0 ? TV_UP : TV_DOWN);
+  else {
+    int count = item_count();
+    if (count) selection = (selection + direction + count) % count;
+    redraw();
+  }
+}
+
+static void up_click(ClickRecognizerRef recognizer, void *context) { vertical(-1); }
+static void down_click(ClickRecognizerRef recognizer, void *context) { vertical(1); }
+
+static void up_hold(ClickRecognizerRef recognizer, void *context) {
+  if (page == NAV) choose(TV_LEFT);
+}
+
+static void down_hold(ClickRecognizerRef recognizer, void *context) {
+  if (page == NAV) choose(TV_RIGHT);
+  else if (page == MEDIA) choose(MUTE);
+}
+
+static void back_click(ClickRecognizerRef recognizer, void *context) {
+  if (page == MEDIA) window_stack_pop(true);
+  else if (page == TV_MENU) go(NAV);
+  else if (page == MORE) go(MEDIA);
+  else go(MORE);
+}
+
+static void click_config(void *context) {
+  window_single_click_subscribe(BUTTON_ID_UP, up_click);
+  window_single_click_subscribe(BUTTON_ID_DOWN, down_click);
+  window_single_click_subscribe(BUTTON_ID_SELECT, select_click);
+  window_single_click_subscribe(BUTTON_ID_BACK, back_click);
+  window_long_click_subscribe(BUTTON_ID_UP, 500, up_hold, NULL);
+  window_long_click_subscribe(BUTTON_ID_DOWN, 500, down_hold, NULL);
+  window_long_click_subscribe(BUTTON_ID_SELECT, 500, select_hold, NULL);
+}
+
+#ifdef PBL_TOUCH
+static void touch(const TouchEvent *event, void *context) {
+  GPoint point = GPoint(event->x, event->y);
+  if (event->type == TouchEvent_Touchdown) {
+    touch_down = !event->non_navigational;
+    touch_start = point;
+    return;
+  }
+  if (abs(point.x - touch_start.x) > 12 || abs(point.y - touch_start.y) > 12) {
+    touch_down = false;
+  }
+  if (event->type != TouchEvent_Liftoff || !touch_down) return;
+  touch_down = false;
+  for (unsigned i = 0; i < control_count; i++) {
+    if (grect_contains_point(&controls[i].rect, &touch_start) &&
+        grect_contains_point(&controls[i].rect, &point)) {
+      choose(controls[i].action);
+      return;
+    }
+  }
+}
+
+static void appear(Window *current) {
+  touch_service_subscribe(touch, NULL);
+}
+
+static void disappear(Window *current) {
+  touch_service_unsubscribe();
+  touch_down = false;
+}
+#endif
+
+int main(void) {
+  time_t seconds;
+  uint16_t milliseconds;
+  time_ms(&seconds, &milliseconds);
+  serial = (seconds % 2000000) * 1000 + milliseconds;
+  window = window_create();
+  Layer *root = window_get_root_layer(window);
+  surface = layer_create(layer_get_bounds(root));
+  layer_set_update_proc(surface, draw);
+  layer_add_child(root, surface);
+  window_set_click_config_provider(window, click_config);
+#ifdef PBL_TOUCH
+  window_set_window_handlers(window, (WindowHandlers){.appear = appear, .disappear = disappear});
+#endif
+  app_message_register_inbox_received(receive);
+  app_message_register_outbox_failed(outbox_failed);
+  app_message_open(256, 64);
+  connection_service_subscribe((ConnectionHandlers){.pebble_app_connection_handler = connection_changed});
+  window_stack_push(window, true);
+  connection_changed(connection_service_peek_pebble_app_connection());
+  app_event_loop();
+  connection_service_unsubscribe();
+  cancel_timer(&hello_timer);
+  reset_commands();
+  layer_destroy(surface);
+  window_destroy(window);
+}
