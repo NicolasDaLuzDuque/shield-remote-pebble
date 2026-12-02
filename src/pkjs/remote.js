@@ -35,6 +35,18 @@ function validLabel(value) {
     !/[\u0000-\u001f\u007f;:]/.test(value) && bytes(value) <= MAX_LABEL_BYTES;
 }
 
+function validHost(value) {
+  if (typeof value !== 'string') return false;
+  var parts = value.trim().split('.');
+  if (parts.length !== 4 || !parts.every(function (part) {
+    return /^(0|[1-9][0-9]{0,2})$/.test(part) && Number(part) <= 255;
+  })) return false;
+  var first = Number(parts[0]);
+  var second = Number(parts[1]);
+  return first === 10 || (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168);
+}
+
 function builtinApps(enabled, order) {
   var byId = {};
   APPS.forEach(function (app) { byId[app.id] = app; });
@@ -81,14 +93,7 @@ function config(input) {
   if (!input || typeof input.host !== 'string') return null;
   var host = input.host.trim();
   var port = String(input.port).trim();
-  var parts = host.split('.');
-  if (parts.length !== 4 || !parts.every(function (part) {
-    return /^(0|[1-9][0-9]{0,2})$/.test(part) && Number(part) <= 255;
-  })) return null;
-  var first = Number(parts[0]);
-  var second = Number(parts[1]);
-  if (!(first === 10 || (first === 172 && second >= 16 && second <= 31) ||
-      (first === 192 && second === 168))) return null;
+  if (!validHost(host)) return null;
   if (!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535) return null;
   var apps = normalizeApps(input);
   if (!apps) return null;
@@ -165,6 +170,6 @@ function request(settings, action, runtime, callback) {
 }
 
 module.exports = {APPS: APPS, MAX_APPS: MAX_APPS, MAX_ENABLED: MAX_ENABLED, MAX_LABEL_BYTES: MAX_LABEL_BYTES,
-  STATUS: STATUS, defaultConfig: defaultConfig, config: config, validPackage: validPackage,
+  STATUS: STATUS, defaultConfig: defaultConfig, config: config, validHost: validHost, validPackage: validPackage,
   _bytes: bytes, _validLabel: validLabel, _builtinApps: builtinApps, _normalizeApps: normalizeApps,
   wireShortcuts: wireShortcuts, route: route, decode: decode, request: request};
