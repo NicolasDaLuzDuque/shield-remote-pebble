@@ -1,11 +1,11 @@
 # Verification report
 
-Built on December 2, 2026 with Pebble Tool 5.3.0 and SDK 4.44. The Emery package installed in the SDK emulator. The embedded manifest declares `LocalNetwork` as its sole Pebble permission.
+The custom shortcut change was unit-tested and built on December 2, 2026 using isolated Pebble Tool 5.3.0 and SDK 4.44. The current PBW has not been installed in an emulator or on physical hardware. Media/navigation, launcher, response-error, Bluetooth, proxy and screenshot observations below are historical results from before this change.
 
 | Check | Result |
 | --- | --- |
-| `node --test` | 10 passed. Includes allowlisted command routes, private IPv4 and port validation, settings submission, HTTP and JSON errors, timeout behavior, and duplicate AppMessage suppression. |
-| Startup and settings | The bundled settings page opened from the emulator. Submitting a private address, port 18081 and shortcut order YouTube → Kodi → Netflix produced the expected requests, status, and order. |
+| `node --test` | 14 passed. Covers v1→v2 shortcut migration and restart persistence, SmartTube stable defaults, strict package and Unicode-label validation, edited custom-app save/load/launch, generated settings-form submission, pending request/probe configuration races, duplicate AppMessage suppression, Fetch/XHR HTTP handling, and bounded watch protocol packing. |
+| SDK build | Passed with Pebble Tool 5.3.0 / SDK 4.44, target Emery. `unzip -t build/shield-remote-pebble.pbw` passed; the bundled JS contains the corrected SmartTube stable package and settings validator dependency. One non-fatal linker warning: LOAD segment with RWX permissions. |
 | Media and navigation buttons | One POST per accepted press or hold for Play/Pause, Volume Up/Down, Mute, D-pad Up/Down/Left/Right, OK, TV Back, and TV Home. Long presses produced no corresponding short-press action. |
 | Launcher | The fixture received one POST each for YouTube, Kodi, and Netflix, in the configured order. |
 | Server and response errors | Verified display-off status, ADB disconnected, unreachable server, unexpected reply, and timeout feedback. The slow fixture saw exactly one POST, and the watch reported the result as unknown. |

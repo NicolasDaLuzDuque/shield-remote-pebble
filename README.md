@@ -6,7 +6,7 @@ Control an Nvidia Shield TV Pro from your Pebble. Play or pause the foreground A
 
 1. Start TV Remote on the Shield and note the private IPv4 address and **HTTP port** displayed in the TV Remote app. The default is 8080. If Kodi already uses that port, enter TV Remote's configured alternative.
 2. On the paired Android phone, open `shield-remote-pebble.pbw` with Pebble and install it. Alternatively, enable the [Pebble Developer Connection](https://developer.repebble.com/guides/tools-and-resources/developer-connection/) and run `pebble install --phone PHONE_IP` from the build directory's parent.
-3. Grant **Local Network** when prompted. Open **Shield Remote**’s settings from the Pebble app, enter the Shield address and port, then save. Optionally select and reorder the apps shown under **More → Apps**. The first three shortcuts are Kodi, Netflix, and YouTube by default.
+3. Grant **Local Network** when prompted. Open **Shield Remote**’s settings from the Pebble app, enter the Shield address and port, then save. In those phone-side settings, select and reorder shortcuts, edit package IDs, or add/edit/delete custom apps. The selected shortcuts appear on the watch under **More → Apps**. New installs show Kodi, Netflix, YouTube, and SmartTube by default.
 4. Open **Shield Remote** on the watch. **TV Remote ready** indicates that the watch queried the Shield successfully. Select **More → Refresh status** for a fresh reading.
 
 The phone and Shield need to be on the same trusted LAN or on trusted LAN segments allowed to reach each other. The IP field accepts literal private IPv4 addresses in the RFC 1918 ranges. A DHCP reservation on your router keeps the address stable. The settings page is bundled, and the watchapp uses no cloud relay or separate account.
@@ -40,7 +40,13 @@ The build produces `build/shield-remote-pebble.pbw`. The app has no npm runtime 
 
 ## How it works
 
-The C watchapp sends fixed action IDs over Bluetooth AppMessage. PebbleKit JS in the Android companion maps those IDs to a fixed set of TV Remote HTTP requests. TV Remote runs the existing loopback ADB controller on the Shield. The companion requests only Pebble's `LocalNetwork` permission. On modern Android it rejects redirects and omits credentials. The SDK emulator uses its XMLHttpRequest implementation.
+The C watchapp sends fixed action IDs over Bluetooth AppMessage. PebbleKit JS stores the full shortcut configuration on the phone and maps each stable shortcut ID to a TV Remote package-launch request. The watch receives only up to eight bounded `ID:label` entries; it never receives package identifiers. TV Remote runs the existing loopback ADB controller on the Shield. The companion requests only Pebble's `LocalNetwork` permission. On modern Android it rejects redirects and omits credentials. The SDK emulator uses its XMLHttpRequest implementation.
+
+### App shortcuts
+
+The settings page includes eight built-ins (including SmartTube) and up to four custom apps, with no more than eight enabled at once. Each custom app needs a display name (maximum 20 UTF-8 bytes) and an Android package identifier. Identifiers are strictly limited to dotted ASCII Android-style segments; this prevents punctuation or shell syntax from reaching TV Remote's package launch route. Names are HTML-escaped before the page is rendered. Existing `shield-remote-settings-v1` settings migrate to v2 while preserving their enabled shortcuts and order; SmartTube is added only for new configurations.
+
+SmartTube's source base ID is `app.smarttube`, but its distributed stable flavor uses `org.smarttube.stable`, which is the built-in default. The beta and F-Droid flavors use `org.smarttube.beta` and `app.smarttube.fdroid`; edit the built-in package field when using either variant.
 
 Inspected [TV Remote master at `6749fa3`](https://github.com/Legvan/tv-remote/tree/6749fa34837685c062153a4fcbd83c2c17fe7722). The checkout was clean after verification. The watchapp integrates with the existing APK and requires no server changes.
 
@@ -49,7 +55,7 @@ Inspected [TV Remote master at `6749fa3`](https://github.com/Legvan/tv-remote/tr
 | `GET /api/state` | `{ok, screen, app}` with screen `ON` or `OFF`. Failure returns HTTP 500 and `{ok:false,error}`. | Startup/reconnect, manual refresh, and after Home or app launches. |
 | `GET /api/config` | `{name, host, port}`. Its `port` is the ADB port. | Read the HTTP port from the Shield app instead. |
 | `GET /api/adb` | `{connected}` for the current ADB session. The server can reconnect during subsequent actions. | Available for diagnostics. |
-| `POST /api/key/{code}` and `POST /api/launch/{name}` | Bodyless commands. Success returns `{ok:true}`. An invalid key code returns 400. A thrown ADB error returns 500 with `{ok:false,error}`. | Media, navigation, and allowlisted launch names. |
+| `POST /api/key/{code}` and `POST /api/launch/{package}` | Bodyless commands. Success returns `{ok:true}`. An invalid key code returns 400. A thrown ADB error returns 500 with `{ok:false,error}`. | Media, navigation, and strictly validated Android package launches. |
 | `POST /api/text` and `POST /api/assistant` | Text takes `{"text":"…"}` and returns 400 on empty or invalid input. Assistant takes no body. ADB outcomes use the same result shape. | Outside this app's control set. |
 
 The companion times out HTTP operations after 2.6 seconds. The watch gives the companion up to six seconds to reply and drops queued actions on transport failure. There is no periodic poll. Recent request IDs suppress duplicate AppMessages and the Pebble client never retries a POST. TV Remote can independently retry its ADB shell command while reconnecting, and its success response does not establish that the foreground app acted on a key or that a launch activity actually started. Known Android package names appear as app names when TV Remote reports them.
