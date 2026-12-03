@@ -94,4 +94,4 @@ See [TESTING.md](TESTING.md) for what was verified with the SDK emulator and wha
 
 Roadmap: record real-device compatibility across players and audio paths, validate the official companion on GrapheneOS, and evaluate TV Remote’s optional upstream authentication. Consider a sleep control only if testing shows a reliable command with a deliberate confirmation.
 
-Pebble TV Remote is released under the [MIT License](LICENSE). Android TV and Pebble are named for compatibility. This project is independent of Google, Core Devices, and TV Remote.
+Android TV and Pebble are named for compatibility. This project is independent of Google, Core Devices, and TV Remote.
