@@ -5,6 +5,7 @@ Built on December 2, 2026 with Pebble Tool 5.3.0 and SDK 4.44. The Emery package
 | Check | Result |
 | --- | --- |
 | `node --test` | 10 passed. Includes allowlisted command routes, private IPv4 and port validation, settings submission, HTTP and JSON errors, timeout behavior, and duplicate AppMessage suppression. |
+| Launcher icon static validation | `node --test tests/launcher-icon.test.js` verifies the menu icon is a nonempty 24×24 indexed 1-bit mask with a transparent background and opaque black glyph for launcher inversion. This is static asset validation; it has not been tested on a physical watch. |
 | Startup and settings | The bundled settings page opened from the emulator. Submitting a private address, port 18081 and shortcut order YouTube → Kodi → Netflix produced the expected requests, status, and order. |
 | Media and navigation buttons | One POST per accepted press or hold for Play/Pause, Volume Up/Down, Mute, D-pad Up/Down/Left/Right, OK, TV Back, and TV Home. Long presses produced no corresponding short-press action. |
 | Launcher | The fixture received one POST each for YouTube, Kodi, and Netflix, in the configured order. |
