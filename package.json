@@ -1,14 +1,14 @@
 {
   "name": "shield-remote-pebble",
   "author": "NicolasDaLuzDuque",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "keywords": [
     "pebble-app"
   ],
   "private": true,
   "dependencies": {},
   "pebble": {
-    "displayName": "Shield Remote",
+    "displayName": "Pebble TV Remote",
     "uuid": "1dd12196-358a-4b5f-bc93-83e7e9315b48",
     "sdkVersion": "3",
     "enableMultiJS": true,
