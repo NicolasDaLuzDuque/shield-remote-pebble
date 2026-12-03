@@ -1,15 +1,15 @@
-# Shield Remote for Pebble Time 2
+# Pebble TV Remote for Pebble Time 2
 
-Control an Nvidia Shield TV Pro from your Pebble. Play or pause the foreground Android TV app, adjust volume, mute, navigate, and launch your favorite apps. Requires the [TV Remote Android TV APK](https://github.com/Legvan/tv-remote#readme) running on the Shield and the official Pebble companion on your Android phone.
+Control an Android TV device from your Pebble. Play or pause the foreground Android TV app, adjust volume, mute, navigate, and launch your favorite apps. Requires the [TV Remote Android TV APK](https://github.com/Legvan/tv-remote#readme) running on an Android TV device and the official Pebble companion on your Android phone. Compatibility beyond the tested configuration is not yet established.
 
 ## Install and pair
 
-1. Start TV Remote on the Shield and note the private IPv4 address and **HTTP port** displayed in the TV Remote app. The default is 8080. If Kodi already uses that port, enter TV Remote's configured alternative.
-2. On the paired Android phone, open `shield-remote-pebble.pbw` with Pebble and install it. Alternatively, enable the [Pebble Developer Connection](https://developer.repebble.com/guides/tools-and-resources/developer-connection/) and run `pebble install --phone PHONE_IP` from the build directory's parent.
-3. Grant **Local Network** when prompted. Open **Shield Remote**’s settings from the Pebble app, enter the Shield address and port, then save. Optionally select and reorder the apps shown under **More → Apps**. The first three shortcuts are Kodi, Netflix, and YouTube by default.
-4. Open **Shield Remote** on the watch. **TV Remote ready** indicates that the watch queried the Shield successfully. Select **More → Refresh status** for a fresh reading.
+1. Start TV Remote on the Android TV device and note the private IPv4 address and **HTTP port** displayed in the TV Remote app. The default is 8080. If Kodi already uses that port, enter TV Remote's configured alternative.
+2. On the paired Android phone, open `pebble-tv-remote.pbw` with Pebble and install it. Alternatively, enable the [Pebble Developer Connection](https://developer.repebble.com/guides/tools-and-resources/developer-connection/) and run `pebble install --phone PHONE_IP` from the build directory's parent.
+3. Grant **Local Network** when prompted. Open **Pebble TV Remote**’s settings from the Pebble app, enter the TV address and port, then save. Optionally select and reorder the apps shown under **More → Apps**. The first three shortcuts are Kodi, Netflix, and YouTube by default.
+4. Open **Pebble TV Remote** on the watch. **TV Remote ready** indicates that the watch queried the Android TV device successfully. Select **More → Refresh status** for a fresh reading.
 
-The phone and Shield need to be on the same trusted LAN or on trusted LAN segments allowed to reach each other. The IP field accepts literal private IPv4 addresses in the RFC 1918 ranges. A DHCP reservation on your router keeps the address stable. The settings page is bundled, and the watchapp uses no cloud relay or separate account.
+The phone and Android TV device need to be on the same trusted LAN or on trusted LAN segments allowed to reach each other. The IP field accepts literal private IPv4 addresses in the RFC 1918 ranges. A DHCP reservation on your router keeps the address stable. The settings page is bundled, and the watchapp uses no cloud relay or separate account.
 
 ## Controls
 
@@ -19,7 +19,7 @@ The phone and Shield need to be on the same trusted LAN or on trusted LAN segmen
 | More / Apps | UP/DOWN move through the list. SELECT activates the highlighted item. BACK returns to the previous screen. | Tap a visible row. Use the buttons to reach rows beyond the visible list. |
 | TV navigation | UP/DOWN send D-pad Up/Down. Hold UP/DOWN for Left/Right. SELECT sends OK. Hold SELECT for TV Back/Home, then select an action. Watch BACK returns to More. | Tap a direction, OK, TV Back, or TV Home. |
 
-A hold lasts about half a second. Each tap or hold requests one command. **Command sent** means TV Remote acknowledged the request. **Result unknown** means the command could already have reached the Shield, so check the TV before pressing a toggle again. Rewind and fast forward send Android keycodes that individual apps can interpret differently. The watchapp has no power shortcut.
+A hold lasts about half a second. Each tap or hold requests one command. **Command sent** means TV Remote acknowledged the request. **Result unknown** means the command could already have reached the Android TV device, so check the TV before pressing a toggle again. Rewind and fast forward send Android keycodes that individual apps can interpret differently. The watchapp has no power shortcut.
 
 ## Build on Fedora
 
@@ -36,18 +36,18 @@ node --test
 pebble build
 ```
 
-The build produces `build/shield-remote-pebble.pbw`. The app has no npm runtime dependencies. The pinned versions reproduce the build procedure. The SDK embeds timestamps, so package hashes can vary across builds.
+The build produces `build/shield-remote-pebble.pbw`; release it as `pebble-tv-remote.pbw`. The app has no npm runtime dependencies. The pinned versions reproduce the build procedure. The SDK embeds timestamps, so package hashes can vary across builds.
 
 ## How it works
 
-The C watchapp sends fixed action IDs over Bluetooth AppMessage. PebbleKit JS in the Android companion maps those IDs to a fixed set of TV Remote HTTP requests. TV Remote runs the existing loopback ADB controller on the Shield. The companion requests only Pebble's `LocalNetwork` permission. On modern Android it rejects redirects and omits credentials. The SDK emulator uses its XMLHttpRequest implementation.
+The C watchapp sends fixed action IDs over Bluetooth AppMessage. PebbleKit JS in the Android companion maps those IDs to a fixed set of TV Remote HTTP requests. TV Remote runs its existing loopback ADB controller on the Android TV device. The companion requests only Pebble's `LocalNetwork` permission. On modern Android it rejects redirects and omits credentials. The SDK emulator uses its XMLHttpRequest implementation.
 
 Inspected [TV Remote master at `6749fa3`](https://github.com/Legvan/tv-remote/tree/6749fa34837685c062153a4fcbd83c2c17fe7722). The checkout was clean after verification. The watchapp integrates with the existing APK and requires no server changes.
 
 | APK route | Contract | Client use |
 | --- | --- | --- |
 | `GET /api/state` | `{ok, screen, app}` with screen `ON` or `OFF`. Failure returns HTTP 500 and `{ok:false,error}`. | Startup/reconnect, manual refresh, and after Home or app launches. |
-| `GET /api/config` | `{name, host, port}`. Its `port` is the ADB port. | Read the HTTP port from the Shield app instead. |
+| `GET /api/config` | `{name, host, port}`. Its `port` is the ADB port. | Read the HTTP port from the TV app instead. |
 | `GET /api/adb` | `{connected}` for the current ADB session. The server can reconnect during subsequent actions. | Available for diagnostics. |
 | `POST /api/key/{code}` and `POST /api/launch/{name}` | Bodyless commands. Success returns `{ok:true}`. An invalid key code returns 400. A thrown ADB error returns 500 with `{ok:false,error}`. | Media, navigation, and allowlisted launch names. |
 | `POST /api/text` and `POST /api/assistant` | Text takes `{"text":"…"}` and returns 400 on empty or invalid input. Assistant takes no body. ADB outcomes use the same result shape. | Outside this app's control set. |
@@ -80,18 +80,18 @@ Enter the fixture address and port in the settings window. Use the emulator's bu
 
 | Test | Expected outcome |
 | --- | --- |
-| Kodi, Netflix, and YouTube, each with a video playing | Tap SELECT twice with a pause between presses. Playback pauses and resumes on the Shield. Confirm audio output and phone playback are unaffected except for the intended Shield controls. |
-| Volume and mute with the normal TV/soundbar setup | UP/DOWN change volume as routed by Shield. Holding DOWN toggles mute once. HDMI-CEC and passthrough can change which device handles volume. |
+| Kodi, Netflix, and YouTube, each with a video playing | Tap SELECT twice with a pause between presses. Playback pauses and resumes on the Android TV device. Confirm audio output and phone playback are unaffected except for the intended controls. |
+| Volume and mute with the normal TV/soundbar setup | UP/DOWN change volume as routed by the Android TV device. Holding DOWN toggles mute once. HDMI-CEC and passthrough can change which device handles volume. |
 | Android TV Home and Settings | Navigate vertically and horizontally, press OK, then test TV Back/Home. Repeat using touch, then with touch disabled. |
 | Shortcuts | Hide and reorder a shortcut, reopen the list, and launch Kodi, Netflix and YouTube. Check the reported foreground app where available. |
-| Shield asleep, TV Remote stopped, or Wi-Fi unavailable | Expect display-off or a clear reachability/error state. Repeat after restoring access. |
+| Android TV device asleep, TV Remote stopped, or Wi-Fi unavailable | Expect display-off or a clear reachability/error state. Repeat after restoring access. |
 | Bluetooth disconnected and reconnected | Expect phone-disconnected feedback. Reconnect and verify that a new press works without replaying older presses. |
 | Alternative TV Remote port | Point settings at the configured HTTP port and confirm the startup probe and a media command. |
 
 ### Results and release
 
-See [TESTING.md](TESTING.md) for what was verified with the SDK emulator and what requires the physical Shield, watch, and phone. For Appstore submission, use the compiled PBW, the existing UUID in `package.json`, and this description: “Control playback, volume, navigation and apps on an Nvidia Shield running TV Remote. Requires Android and a trusted home network.” Include an Emery screen capture and set the listing category appropriate to remote controls. [Pebble Appstore publishing guide](https://developer.repebble.com/guides/appstore-publishing/)
+See [TESTING.md](TESTING.md) for what was verified with the SDK emulator and what requires a physical Android TV device, watch, and phone. For Appstore submission, use `pebble-tv-remote.pbw`, the existing UUID in `package.json`, and this description: “Control playback, volume, navigation and apps on an Android TV device running TV Remote. Requires Android and a trusted home network.” Include an Emery screen capture and set the listing category appropriate to remote controls. [Pebble Appstore publishing guide](https://developer.repebble.com/guides/appstore-publishing/)
 
 Roadmap: record real-device compatibility across players and audio paths, validate the official companion on GrapheneOS, and evaluate TV Remote’s optional upstream authentication. Consider a sleep control only if testing shows a reliable command with a deliberate confirmation.
 
-Shield Remote is released under the [MIT License](LICENSE). Nvidia Shield and Pebble are named for compatibility. This project is independent of Nvidia, Core Devices, and TV Remote.
+Pebble TV Remote is released under the [MIT License](LICENSE). Android TV and Pebble are named for compatibility. This project is independent of Google, Core Devices, and TV Remote.

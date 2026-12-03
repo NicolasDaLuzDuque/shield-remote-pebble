@@ -71,11 +71,11 @@ static const char *connection_text(void) {
   if (!bluetooth) return "Phone disconnected";
   switch (connection) {
     case CONFIGURED: return "Checking TV Remote";
-    case MISSING: return "Set Shield IP in Pebble";
+    case MISSING: return "Set TV IP in Pebble";
     case ONLINE: return "TV Remote ready";
-    case ASLEEP: return "Shield display off";
+    case ASLEEP: return "TV display off";
     case UNREACHABLE: return "TV Remote unreachable";
-    case ADB_DOWN: return "Shield ADB disconnected";
+    case ADB_DOWN: return "TV ADB disconnected";
     case DENIED: return "Check LAN permission";
     case INVALID: return "Unexpected reply";
     case TIMEOUT: return "TV Remote timed out";
@@ -124,7 +124,7 @@ static const char *title(void) {
     case NAV: return "TV navigation";
     case APPS: return "Apps";
     case TV_MENU: return "TV Back / Home";
-    default: return "Shield Remote";
+    default: return "Pebble TV Remote";
   }
 }
 

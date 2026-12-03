@@ -46,16 +46,16 @@ function page(saved) {
       name + ' down">↓</button></li>';
   }).join('');
   var html = '<!doctype html><meta charset="utf-8"><meta name="viewport" ' +
-    'content="width=device-width, initial-scale=1"><title>Shield Remote settings</title>' +
+    'content="width=device-width, initial-scale=1"><title>Pebble TV Remote settings</title>' +
     '<style>body{font:16px system-ui;margin:1.2rem auto;padding:0 1rem;max-width:28rem}' +
     'input,button{font:inherit}input[type=text],input[type=number]{display:block;padding:.5rem;margin:.25rem 0 1rem}' +
     'ol{padding:0}li{display:flex;align-items:center;gap:.5rem;margin:.35rem 0}li label{flex:1}' +
     'button{min-width:2.5rem;min-height:2.5rem}#error{color:#a12727}</style>' +
-    '<h1>Shield Remote</h1><form id="settings">' +
-    '<label>Shield private IPv4 address <input id="host" type="text" inputmode="decimal" ' +
+    '<h1>Pebble TV Remote</h1><form id="settings">' +
+    '<label>TV private IPv4 address <input id="host" type="text" inputmode="decimal" ' +
     'autocomplete="off" placeholder="192.168.x.x" value="' + current.host + '" required></label>' +
     '<label>TV Remote HTTP port <input id="port" type="number" min="1" max="65535" value="' +
-    current.port + '" required></label><p>Use the address and port displayed by TV Remote on the Shield.</p>' +
+    current.port + '" required></label><p>Use the address and port displayed by TV Remote on your Android TV device.</p>' +
     '<h2>App shortcuts</h2><p>Tick the apps to show. Use the arrows to change their order.</p>' +
     '<ol id="shortcuts">' + rows + '</ol><p id="error" role="alert" hidden>Enter a private IPv4 ' +
     'address and a port from 1 to 65535.</p><button type="submit">Save settings</button></form>' +
