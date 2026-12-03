@@ -42,7 +42,7 @@ The build produces `build/shield-remote-pebble.pbw`; release it as `pebble-tv-re
 
 The C watchapp sends fixed action IDs over Bluetooth AppMessage. PebbleKit JS in the Android companion maps those IDs to a fixed set of TV Remote HTTP requests. TV Remote runs its existing loopback ADB controller on the Android TV device. The companion requests only Pebble's `LocalNetwork` permission. On modern Android it rejects redirects and omits credentials. The SDK emulator uses its XMLHttpRequest implementation.
 
-Inspected [TV Remote master at `6749fa3`](https://github.com/Legvan/tv-remote/tree/6749fa34837685c062153a4fcbd83c2c17fe7722). The checkout was clean after verification. The watchapp integrates with the existing APK and requires no server changes.
+The watchapp integrates with the existing [TV Remote Android TV APK](https://github.com/Legvan/tv-remote#readme) APK and requires no server changes.
 
 | APK route | Contract | Client use |
 | --- | --- | --- |
