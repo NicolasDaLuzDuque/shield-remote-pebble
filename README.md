@@ -54,44 +54,8 @@ Inspected [TV Remote master at `6749fa3`](https://github.com/Legvan/tv-remote/tr
 
 The companion times out HTTP operations after 2.6 seconds. The watch gives the companion up to six seconds to reply and drops queued actions on transport failure. There is no periodic poll. Recent request IDs suppress duplicate AppMessages and the Pebble client never retries a POST. TV Remote can independently retry its ADB shell command while reconnecting, and its success response does not establish that the foreground app acted on a key or that a launch activity actually started. Known Android package names appear as app names when TV Remote reports them.
 
-### Android LAN compatibility
 
-The [official Pebble Android source at `9a1c137`](https://github.com/coredevices/mobileapp/tree/9a1c1374e5f565277da4ce2bc25550b96c10acb4) runs PebbleKit JS in a WebView with file-origin network access and a per-request permission gate. Its [network security configuration](https://github.com/coredevices/mobileapp/blob/9a1c1374e5f565277da4ce2bc25550b96c10acb4/androidApp/src/main/res/xml/network_security_config.xml) permits cleartext. Pebble's [permission documentation](https://developer.repebble.com/guides/plugins/preview/#permissions) covers watchapp PKJS. This is source-level evidence. A successful test in an Android browser or the SDK emulator does not verify the installed Android companion.
-
-Use the current official Pebble Android app. Android versions that gate local networking may also require the OS-level LAN permission for Pebble if offered by that build. A GrapheneOS install also needs Android network access enabled for Pebble. Actual GrapheneOS behavior has not been tested. If the companion reports a permission or cleartext block despite valid settings, confirm the companion version and test with Developer Connection logs. Use a companion release that supports LAN HTTP, or consider a trusted LAN-only HTTPS endpoint with a certificate the companion accepts if deployment needs it. Keep Android's security protections enabled.
 
 TV Remote's HTTP port accepts unauthenticated control requests. Keep it on your trusted LAN and avoid router port forwards, public ingress, or unrestricted proxies. TV Remote authentication is a worthwhile **separate upstream enhancement** for shared networks. A per-install token can reduce casual misuse, but over HTTP it remains visible to anyone able to observe the connection. Upstream would need to consider HTTPS or network isolation and the impact on existing web clients.
-
-## Testing
-
-### Emulator
-
-Run the bundled fixture on a private IPv4 address of your development machine, using a free port.
-
-```sh
-python3 tests/mock_tv_remote.py --bind YOUR_PRIVATE_IPV4 --port 18081
-pebble install --emulator emery
-pebble emu-app-config --emulator emery
-```
-
-Enter the fixture address and port in the settings window. Use the emulator's buttons or run `pebble emu-button --emulator emery click select`. For a long press, add `--duration 650`. In the fixture output check each HTTP request and confirm there is exactly one POST per accepted action, including long presses. Try fixture modes `--mode adb`, `asleep`, `invalid`, and `slow`. Stop the fixture to test an unreachable server. Override the fixture port and change the watchapp settings to match. Use `pebble emu-bt-connection --emulator emery --connected no` and then `yes` to simulate reattachment.
-
-### Physical acceptance on Pebble Time 2
-
-| Test | Expected outcome |
-| --- | --- |
-| Kodi, Netflix, and YouTube, each with a video playing | Tap SELECT twice with a pause between presses. Playback pauses and resumes on the Android TV device. Confirm audio output and phone playback are unaffected except for the intended controls. |
-| Volume and mute with the normal TV/soundbar setup | UP/DOWN change volume as routed by the Android TV device. Holding DOWN toggles mute once. HDMI-CEC and passthrough can change which device handles volume. |
-| Android TV Home and Settings | Navigate vertically and horizontally, press OK, then test TV Back/Home. Repeat using touch, then with touch disabled. |
-| Shortcuts | Hide and reorder a shortcut, reopen the list, and launch Kodi, Netflix and YouTube. Check the reported foreground app where available. |
-| Android TV device asleep, TV Remote stopped, or Wi-Fi unavailable | Expect display-off or a clear reachability/error state. Repeat after restoring access. |
-| Bluetooth disconnected and reconnected | Expect phone-disconnected feedback. Reconnect and verify that a new press works without replaying older presses. |
-| Alternative TV Remote port | Point settings at the configured HTTP port and confirm the startup probe and a media command. |
-
-### Results and release
-
-See [TESTING.md](TESTING.md) for what was verified with the SDK emulator and what requires a physical Android TV device, watch, and phone. For Appstore submission, use `pebble-tv-remote.pbw`, the existing UUID in `package.json`, and this description: “Control playback, volume, navigation and apps on an Android TV device running TV Remote. Requires Android and a trusted home network.” Include an Emery screen capture and set the listing category appropriate to remote controls. [Pebble Appstore publishing guide](https://developer.repebble.com/guides/appstore-publishing/)
-
-Roadmap: record real-device compatibility across players and audio paths, validate the official companion on GrapheneOS, and evaluate TV Remote’s optional upstream authentication. Consider a sleep control only if testing shows a reliable command with a deliberate confirmation.
 
 Android TV and Pebble are named for compatibility. This project is independent of Google, Core Devices, and TV Remote.
