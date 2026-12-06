@@ -105,10 +105,13 @@ test('serializes a valid configuration with no enabled shortcuts as an empty upd
   assert.equal(remote.wireShortcuts(settings), '');
 });
 
-test('watch shortcut receiver clears an empty update without dereferencing a null string', () => {
+test('watch shortcut receiver bounds and terminates an empty update without accessing Tuple flexible-array members', () => {
   const source = fs.readFileSync(require.resolve('../src/c/shield-remote-pebble.c'), 'utf8');
-  assert.match(source, /!value \|\| value->type != TUPLE_CSTRING \|\| !value->value \|\|\s+!value->value->cstring \|\| value->length >= 256/);
-  assert.match(source, /if \(value->length == 0 \|\| !value->value->cstring\[0\]\) \{\s+app_count = 0;\s+if \(page == APPS\) selection = 0;\s+return;\s+\}/);
+  const receiver = source.slice(source.indexOf('static void read_shortcuts'), source.indexOf('static void receive'));
+  assert.match(receiver, /!value \|\| value->type != TUPLE_CSTRING \|\| value->length >= 256/);
+  assert.match(receiver, /if \(value->length == 0\) \{\s+app_count = 0;\s+if \(page == APPS\) selection = 0;\s+return;\s+\}/);
+  assert.match(receiver, /memcpy\(wire, value->value, value->length\);\s+wire\[value->length\] = '\\0';/);
+  assert.doesNotMatch(receiver, /value->value->cstring/);
 });
 
 test('accepts private IPv4 addresses and ports, rejecting malformed settings', () => {
