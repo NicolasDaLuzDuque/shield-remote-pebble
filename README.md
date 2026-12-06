@@ -64,4 +64,34 @@ The companion times out HTTP operations after 2.6 seconds. The watch gives the c
 
 TV Remote's HTTP port accepts unauthenticated control requests. Keep it on your trusted LAN and avoid router port forwards, public ingress, or unrestricted proxies. TV Remote authentication is a worthwhile **separate upstream enhancement** for shared networks. A per-install token can reduce casual misuse, but over HTTP it remains visible to anyone able to observe the connection. Upstream would need to consider HTTPS or network isolation and the impact on existing web clients.
 
+## Testing
+
+### Emulator
+
+Run the bundled fixture on a private IPv4 address of your development machine, using a free port.
+
+```sh
+python3 tests/mock_tv_remote.py --bind YOUR_PRIVATE_IPV4 --port 18081
+pebble install --emulator emery
+pebble emu-app-config --emulator emery
+```
+
+Enter the fixture address and port in the settings window. Use the emulator's buttons or run `pebble emu-button --emulator emery click select`. For a long press, add `--duration 650`. In the fixture output check each HTTP request and confirm there is exactly one POST per accepted action, including long presses. Try fixture modes `--mode adb`, `asleep`, `invalid`, and `slow`. Stop the fixture to test an unreachable server. Override the fixture port and change the watchapp settings to match. Use `pebble emu-bt-connection --emulator emery --connected no` and then `yes` to simulate reattachment.
+
+### Physical acceptance on Pebble Time 2
+
+| Test | Expected outcome |
+| --- | --- |
+| Kodi, Netflix, and YouTube, each with a video playing | Tap SELECT twice with a pause between presses. Playback pauses and resumes on the Android TV. Confirm audio output and phone playback are unaffected except for the intended controls. |
+| Volume and mute with the normal TV/soundbar setup | UP/DOWN change volume as routed by Android TV. Holding DOWN toggles mute once. HDMI-CEC and passthrough can change which device handles volume. |
+| Android TV Home and Settings | Navigate vertically and horizontally, press OK, then test TV Back/Home. Repeat using touch, then with touch disabled. |
+| Shortcuts | Hide and reorder a shortcut, reopen the list, and launch configured apps. Check the reported foreground app where available. |
+| Android TV asleep, TV Remote stopped, or Wi-Fi unavailable | Expect display-off or a clear reachability/error state. Repeat after restoring access. |
+| Bluetooth disconnected and reconnected | Expect phone-disconnected feedback. Reconnect and verify that a new press works without replaying older presses. |
+| Alternative TV Remote port | Point settings at the configured HTTP port and confirm the startup probe and a media command. |
+
+### Results and release
+
+See [TESTING.md](TESTING.md) for recorded SDK/emulator evidence and the scope that still requires the physical Android TV, watch, and phone. For Appstore submission, use the compiled PBW, the existing UUID in `package.json`, and this description: “Control playback, volume, navigation and apps on Android TV running TV Remote. Requires Android and a trusted home network.” Include an Emery screen capture and set the listing category appropriate to remote controls. [Pebble Appstore publishing guide](https://developer.repebble.com/guides/appstore-publishing/)
+
 Android TV and Pebble are named for compatibility. This project is independent of Google, Core Devices, and TV Remote.
