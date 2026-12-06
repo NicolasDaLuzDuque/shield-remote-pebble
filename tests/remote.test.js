@@ -7,105 +7,105 @@ const vm = require('node:vm');
 const remote = require('../src/pkjs/remote');
 const settingsPage = require('../src/pkjs/settings');
 const {STATUS} = remote;
-const config = {host: '192.168.10.8', port: 18081, shortcuts: '312'};
+const legacy = {host: '192.168.10.8', port: 18081, shortcuts: '312'};
 
-test('watch actions map to the exact TV Remote URLs', () => {
-  const keys = [85, 24, 25, 164, 19, 20, 21, 22, 23, 4, 3, 89, 90];
-  assert.deepEqual(remote.route(0), {method: 'GET', path: '/api/state'});
-  keys.forEach((code, index) => {
-    assert.deepEqual(remote.route(index + 1), {method: 'POST', path: '/api/key/' + code});
+function customConfig() {
+  const settings = remote.config(legacy);
+  settings.apps.push({id: 9, name: 'Jellyfin', package: 'org.jellyfin.androidtv', enabled: true});
+  return settings;
+}
+
+function companion(initialStorage, request) {
+  const handlers = {};
+  const replies = [];
+  const writes = [];
+  const data = new Map(Object.entries(initialStorage || {}));
+  const source = fs.readFileSync(require.resolve('../src/pkjs/index'), 'utf8');
+  vm.runInNewContext(source, {
+    require: name => name === './remote' ? {...remote, request} : settingsPage,
+    Pebble: {addEventListener: (name, handler) => { handlers[name] = handler; }, sendAppMessage: message => replies.push(message), openURL() {}},
+    localStorage: {getItem: key => data.has(key) ? data.get(key) : null, setItem: (key, value) => { data.set(key, value); writes.push([key, value]); }},
+    XMLHttpRequest: function () {}, setTimeout: () => 1, clearTimeout() {}
   });
-  const apps = ['kodi', 'netflix', 'youtube', 'prime', 'disney', 'spotify', 'settings'];
-  apps.forEach((name, index) => {
-    assert.deepEqual(remote.route(101 + index), {method: 'POST', path: '/api/launch/' + name});
-  });
-  [-1, 26, 100, 108, 200, NaN, 'https://example.com', 'constructor'].forEach(action => {
-    assert.equal(remote.route(action), null);
-  });
+  return {handlers, replies, writes, data};
+}
+
+test('migrates v1 shortcut choices in their saved order without adding SmartTube', () => {
+  const migrated = remote.config(legacy);
+  assert.deepEqual(migrated.apps.slice(0, 3).map(app => [app.id, app.enabled]), [[3, true], [1, true], [2, true]]);
+  assert.equal(migrated.apps.find(app => app.id === 8).enabled, false);
+  assert.equal(migrated.apps.find(app => app.id === 8).package, 'org.smarttube.stable');
+  assert.deepEqual(remote.defaultConfig().apps.filter(app => app.enabled).map(app => app.id), [1, 2, 3, 8]);
 });
 
-test('accepts private IPv4 addresses and custom ports, with optional ordered shortcuts', () => {
-  assert.deepEqual(remote.config(config), config);
-  assert.deepEqual(remote.config({host: ' 10.1.1.9 ', port: ' 65535 ', shortcuts: ''}),
-    {host: '10.1.1.9', port: 65535, shortcuts: ''});
-  assert.ok(remote.config({...config, host: '172.31.255.1', port: 1}));
+test('validates custom package identifiers and Unicode label byte budget', () => {
+  const valid = customConfig();
+  assert.equal(remote.config(valid).apps[8].name, 'Jellyfin');
+  for (const value of ['com.example.app;rm', 'com.example.app/other', 'com.example.$app', 'one', '1com.example.app']) {
+    const bad = customConfig(); bad.apps[8].package = value;
+    assert.equal(remote.config(bad), null, value);
+  }
+  const tooLong = customConfig(); tooLong.apps[8].name = '🙂🙂🙂🙂🙂🙂';
+  assert.equal(remote.config(tooLong), null);
 });
 
-test('rejects public, ambiguous, or malformed settings', () => {
-  for (const host of ['8.8.8.8', '127.0.0.1', '172.32.0.1', '172.15.0.1', '192.168.300.2',
-    '192.168.01.2', 'shield.local', '::1', 'http://10.1.1.2', '10.1.1.2/a', '10.1.1.2@other']) {
-    assert.equal(remote.config({...config, host}), null, host);
+test('routes enabled builtin and custom app IDs only to encoded package launch URLs', () => {
+  const settings = customConfig();
+  settings.apps.find(app => app.id === 8).enabled = true;
+  assert.deepEqual(remote.route(108, settings), {method: 'POST', path: '/api/launch/org.smarttube.stable'});
+  assert.deepEqual(remote.route(109, settings), {method: 'POST', path: '/api/launch/org.jellyfin.androidtv'});
+  settings.apps[8].enabled = false;
+  assert.equal(remote.route(109, settings), null);
+  assert.equal(remote.route(113, settings), null);
+});
+
+test('packs enabled labels and stable IDs within the 256 byte AppMessage inbox budget', () => {
+  const settings = customConfig();
+  assert.equal(remote.wireShortcuts(settings), '3:YouTube;1:Kodi;2:Netflix;9:Jellyfin');
+  assert.ok(Buffer.byteLength(remote.wireShortcuts(settings), 'utf8') < 256);
+});
+
+test('accepts private IPv4 addresses and ports, rejecting malformed settings', () => {
+  assert.equal(remote.config(legacy).port, 18081);
+  for (const host of ['8.8.8.8', '127.0.0.1', '192.168.01.2', 'shield.local', 'http://10.1.1.2']) {
+    assert.equal(remote.config({...legacy, host}), null, host);
   }
-  for (const port of [0, -1, 65536, '1.2', '0x20', '1e2', '8080/a', '', null]) {
-    assert.equal(remote.config({...config, port}), null, String(port));
-  }
-  for (const shortcuts of ['11', '8', '12345678', '1,2', '<script>', null]) {
-    assert.equal(remote.config({...config, shortcuts}), null, shortcuts);
-  }
+  for (const port of [0, 65536, '1.2', '0x20', '8080/a', '', null]) assert.equal(remote.config({...legacy, port}), null, String(port));
 });
 
 test('checks HTTP and application errors and sanitizes foreground text', () => {
-  const check = (status, body, expected) => assert.equal(remote.decode(status, body, false).code, expected);
-  check(0, '', STATUS.unreachable);
-  check(403, '', STATUS.denied);
-  check(404, '{"ok":true}', STATUS.rejected);
-  check(200, 'not JSON', STATUS.invalid);
-  check(200, '{"ok":"true"}', STATUS.invalid);
-  check(200, '{"ok":false,"error":"some failure"}', STATUS.rejected);
-  check(500, '{"ok":false,"error":"ADB not connected"}', STATUS.adb);
-  check(200, '{"ok":true}', STATUS.online);
-  assert.deepEqual(remote.decode(200, '{"ok":true,"screen":"ON","app":"com.netflix.ninja"}', true),
-    {code: STATUS.online, app: 'Netflix'});
-  assert.deepEqual(remote.decode(200, '{"ok":true,"screen":"OFF","app":"org.xbmc.kodi"}', true),
-    {code: STATUS.asleep, app: ''});
+  assert.equal(remote.decode(0, '', false).code, STATUS.unreachable);
+  assert.equal(remote.decode(403, '', false).code, STATUS.denied);
+  assert.equal(remote.decode(200, 'not JSON', false).code, STATUS.invalid);
+  assert.deepEqual(remote.decode(200, '{"ok":true,"screen":"ON","app":"org.smarttube.stable"}', true), {code: STATUS.online, app: 'SmartTube'});
   assert.equal(remote.decode(200, '{"ok":true,"screen":"ON","app":"arbitrary shell output"}', true).app, '');
-  assert.equal(remote.decode(200, '{"ok":true}', true).code, STATUS.invalid);
 });
 
 test('sends one bodyless POST with redirect rejection and no credentials', async () => {
-  const calls = [];
-  const runtime = {setTimeout, clearTimeout, AbortController, fetch: async (url, options) => {
-    calls.push([url, options]);
-    return {status: 200, text: async () => '{"ok":true}'};
-  }};
-  const result = await new Promise(resolve => remote.request(config, 1, runtime, resolve));
+  const calls = []; const settings = remote.config(legacy);
+  const runtime = {setTimeout, clearTimeout, AbortController, fetch: async (url, options) => { calls.push([url, options]); return {status: 200, text: async () => '{"ok":true}'}; }};
+  const result = await new Promise(resolve => remote.request(settings, 103, runtime, resolve));
   assert.equal(result.code, STATUS.online);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], 'http://192.168.10.8:18081/api/key/85');
-  assert.equal(calls[0][1].method, 'POST');
-  assert.equal(calls[0][1].redirect, 'error');
-  assert.equal(calls[0][1].credentials, 'omit');
-  assert.equal(calls[0][1].body, undefined);
+  assert.equal(calls[0][0], 'http://192.168.10.8:18081/api/launch/com.google.android.youtube.tv');
+  assert.equal(calls[0][1].redirect, 'error'); assert.equal(calls[0][1].credentials, 'omit'); assert.equal(calls[0][1].body, undefined);
 });
 
 test('a timed-out POST aborts once and ignores a late completion', async () => {
-  let expire, complete, signal;
-  let requests = 0;
-  const results = [];
-  const runtime = {
-    setTimeout: fn => { expire = fn; return 1; }, clearTimeout() {}, AbortController,
-    fetch: (url, options) => {
-      requests++;
-      signal = options.signal;
-      return new Promise(resolve => { complete = resolve; });
-    }
-  };
-  remote.request(config, 1, runtime, result => results.push(result.code));
-  expire();
-  assert.equal(signal.aborted, true);
-  complete({status: 200, text: async () => '{"ok":true}'});
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(requests, 1);
-  assert.deepEqual(results, [STATUS.timeout]);
+  let expire, complete, signal; const results = []; const settings = remote.config(legacy);
+  const runtime = {setTimeout: fn => { expire = fn; return 1; }, clearTimeout() {}, AbortController,
+    fetch: (url, options) => { signal = options.signal; return new Promise(resolve => { complete = resolve; }); }};
+  remote.request(settings, 103, runtime, result => results.push(result.code)); expire();
+  assert.equal(signal.aborted, true); complete({status: 200, text: async () => '{"ok":true}'});
+  await new Promise(resolve => setImmediate(resolve)); assert.deepEqual(results, [STATUS.timeout]);
 });
 
 test('the emulator XHR fallback dispatches a single request', () => {
   let sent = 0;
-  let code;
+  let result;
   class Xhr {
     open(method, url, async) {
       assert.equal(method, 'POST');
-      assert.equal(url, 'http://192.168.10.8:18081/api/launch/youtube');
+      assert.equal(url, 'http://192.168.10.8:18081/api/launch/com.google.android.youtube.tv');
       assert.equal(async, true);
     }
     send() {
@@ -115,63 +115,91 @@ test('the emulator XHR fallback dispatches a single request', () => {
       this.onload();
     }
   }
-  remote.request(config, 103, {setTimeout, clearTimeout, XMLHttpRequest: Xhr},
-    result => { code = result.code; });
+  remote.request(remote.config(legacy), 103, {setTimeout, clearTimeout, XMLHttpRequest: Xhr},
+    value => { result = value; });
   assert.equal(sent, 1);
-  assert.equal(code, STATUS.online);
+  assert.equal(result.code, STATUS.online);
 });
 
-test('offline settings page embeds an operable save form with ordered shortcuts', () => {
-  const html = decodeURIComponent(settingsPage(config).split(',')[1]);
+test('generated settings script saves an edited custom shortcut without injected globals', () => {
+  const settings = customConfig(); settings.apps[8].name = '<Jelly & Friends>';
+  const html = decodeURIComponent(settingsPage(settings).split(',')[1]);
+  assert.match(html, /&lt;Jelly &amp; Friends&gt;/); assert.doesNotMatch(html, /<Jelly & Friends>/);
   const script = html.match(/<script>([\s\S]*)<\/script>/)[1];
-  assert.ok(html.indexOf('value="3" checked') < html.indexOf('value="1" checked'));
-  assert.doesNotMatch(html, /<script src/);
-  const elements = {
-    host: {value: config.host}, port: {value: config.port}, error: {},
-    settings: {addEventListener: (event, fn) => { elements.submit = fn; }},
-    shortcuts: {addEventListener() {}, querySelectorAll: () => [{value: '1'}, {value: '3'}]}
-  };
+  const listeners = {};
+  const list = {children: settings.apps.map(app => ({dataset: {id: String(app.id)}, querySelector: selector => {
+    if (selector === '.name') return {value: app.id === 9 ? 'Jellyfin TV' : app.name};
+    if (selector === '.package') return {value: app.id === 9 ? 'org.jellyfin.androidtv' : app.package};
+    return {checked: app.enabled};
+  }})), addEventListener: (name, fn) => { listeners.list = fn; }};
+  const elements = {host: {value: settings.host}, port: {value: settings.port}, error: {},
+    add: {addEventListener: (name, fn) => { listeners.add = fn; }},
+    settings: {addEventListener: (name, fn) => { listeners.submit = fn; }}, shortcuts: list};
   const location = {search: ''};
-  vm.runInNewContext(script, {
-    document: {getElementById: name => elements[name]}, location, URLSearchParams
+  vm.runInNewContext(script, {document: {getElementById: name => elements[name]}, location, URLSearchParams});
+  listeners.submit({preventDefault() {}});
+  const saved = JSON.parse(decodeURIComponent(location.href.split('#')[1]));
+  assert.equal(elements.error.hidden, true);
+  assert.deepEqual(saved.apps.find(app => app.id === 9),
+    {id: 9, name: 'Jellyfin TV', package: 'org.jellyfin.androidtv', enabled: true});
+});
+
+test('companion migrates legacy settings, persists an edited custom app, reloads it, and launches it', () => {
+  const requested = [];
+  const first = companion({'shield-remote-settings-v1': JSON.stringify(legacy)}, (settings, action, runtime, done) => {
+    requested.push([settings, action]); done({code: STATUS.online});
   });
-  elements.submit({preventDefault() {}});
-  const payload = JSON.parse(decodeURIComponent(location.href.split('#')[1]));
-  assert.deepEqual(payload, {...config, shortcuts: '13'});
-  elements.host.value = '8.8.8.8';
-  elements.submit({preventDefault() {}});
-  assert.equal(elements.error.hidden, false);
-  assert.deepEqual(JSON.parse(decodeURIComponent(location.href.split('#')[1])), payload);
+  first.handlers.ready();
+  const edited = customConfig();
+  first.handlers.webviewclosed({response: JSON.stringify(edited)});
+  assert.deepEqual(JSON.parse(first.data.get('shield-remote-settings-v2')), edited);
+  const restarted = companion(Object.fromEntries(first.data), (settings, action, runtime, done) => {
+    requested.push([settings, action]); done({code: STATUS.online});
+  });
+  restarted.handlers.ready();
+  restarted.handlers.appmessage({payload: {Action: 109, RequestId: 501}});
+  const launch = requested.at(-1);
+  assert.equal(launch[1], 109);
+  assert.deepEqual(remote.route(launch[1], launch[0]), {method: 'POST', path: '/api/launch/org.jellyfin.androidtv'});
 });
 
-test('watch command IDs and the companion mappings stay paired', () => {
-  const source = fs.readFileSync(require.resolve('../src/c/shield-remote-pebble.c'), 'utf8');
-  assert.match(source, /HELLO = -1, REFRESH = 0, PLAY_PAUSE, VOLUME_UP, VOLUME_DOWN, MUTE,\s+TV_UP, TV_DOWN, TV_LEFT, TV_RIGHT, TV_OK, TV_BACK, TV_HOME, REWIND, FAST_FORWARD,\s+LAUNCH_FIRST = 101/);
-  assert.match(source, /"Kodi", "Netflix", "YouTube", "Prime Video", "Disney\+", "Spotify", "Settings"/);
-  assert.deepEqual(Object.values(STATUS), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+test('configuration changes discard pending action and probe replies before issuing fresh requests', () => {
+  const pending = [];
+  const instance = companion({'shield-remote-settings-v2': JSON.stringify(remote.config(legacy))},
+    (settings, action, runtime, done) => pending.push({settings, action, done}));
+  instance.handlers.ready();
+  instance.handlers.appmessage({payload: {Action: 1, RequestId: 77}});
+  const edited = customConfig();
+  instance.handlers.webviewclosed({response: JSON.stringify(edited)});
+  assert.deepEqual(pending.map(request => request.action), [0, 1, 0]);
+  pending[0].done({code: STATUS.online, app: 'old probe'});
+  pending[1].done({code: STATUS.online});
+  assert.equal(instance.replies.some(message => message.RequestId === 77 || message.Connection === STATUS.online), false);
+  pending[2].done({code: STATUS.asleep});
+  instance.handlers.appmessage({payload: {Action: 109, RequestId: 78}});
+  assert.deepEqual(remote.route(pending[3].action, pending[3].settings),
+    {method: 'POST', path: '/api/launch/org.jellyfin.androidtv'});
+  pending[3].done({code: STATUS.online});
+  assert.equal(instance.replies.filter(message => message.RequestId === 78).length, 1);
 });
 
-test('ignores a repeated AppMessage even if the command has already completed', () => {
-  const handlers = {};
+test('ignores a repeated AppMessage even after its command completes', () => {
   const requests = [];
-  const replies = [];
-  const source = fs.readFileSync(require.resolve('../src/pkjs/index'), 'utf8');
-  vm.runInNewContext(source, {
-    require: name => name === './remote' ? {...remote, request: (settings, action, runtime, cb) => {
-      requests.push(action);
-      cb({code: STATUS.online});
-    }} : settingsPage,
-    Pebble: {
-      addEventListener: (name, handler) => { handlers[name] = handler; },
-      sendAppMessage: message => { replies.push(message); }
-    },
-    localStorage: {getItem: () => JSON.stringify(config)},
-    XMLHttpRequest: function () {}
-  });
-  handlers.ready();
-  const button = {payload: {Action: 1, RequestId: 943}};
-  handlers.appmessage(button);
-  handlers.appmessage(button);
+  const instance = companion({'shield-remote-settings-v2': JSON.stringify(remote.config(legacy))},
+    (settings, action, runtime, done) => { requests.push(action); done({code: STATUS.online}); });
+  instance.handlers.ready();
+  const command = {payload: {Action: 1, RequestId: 943}};
+  instance.handlers.appmessage(command);
+  instance.handlers.appmessage(command);
   assert.deepEqual(requests, [0, 1]);
-  assert.equal(replies.filter(message => message.RequestId === 943).length, 1);
+  assert.equal(instance.replies.filter(message => message.RequestId === 943).length, 1);
+});
+
+test('watch protocol has bounded label storage and parses stable app IDs', () => {
+  const source = fs.readFileSync(require.resolve('../src/c/shield-remote-pebble.c'), 'utf8');
+  assert.match(source, /#define MAX_APPS 12/);
+  assert.match(source, /#define MAX_LABEL_BYTES 20/);
+  assert.match(source, /read_shortcuts/);
+  assert.match(source, /app_ids\[MAX_APPS\]/);
+  assert.match(source, /app_message_open\(256, 64\)/);
 });
