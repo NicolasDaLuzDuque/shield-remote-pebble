@@ -98,6 +98,19 @@ test('packs enabled labels and stable IDs within the 256 byte AppMessage inbox b
   assert.ok(Buffer.byteLength(remote.wireShortcuts(settings), 'utf8') < 256);
 });
 
+test('serializes a valid configuration with no enabled shortcuts as an empty update', () => {
+  const settings = customConfig();
+  settings.apps.forEach(app => { app.enabled = false; });
+  assert.equal(remote.config(settings).apps.filter(app => app.enabled).length, 0);
+  assert.equal(remote.wireShortcuts(settings), '');
+});
+
+test('watch shortcut receiver clears an empty update without dereferencing a null string', () => {
+  const source = fs.readFileSync(require.resolve('../src/c/shield-remote-pebble.c'), 'utf8');
+  assert.match(source, /!value \|\| value->type != TUPLE_CSTRING \|\| !value->value \|\|\s+!value->value->cstring \|\| value->length >= 256/);
+  assert.match(source, /if \(value->length == 0 \|\| !value->value->cstring\[0\]\) \{\s+app_count = 0;\s+if \(page == APPS\) selection = 0;\s+return;\s+\}/);
+});
+
 test('accepts private IPv4 addresses and ports, rejecting malformed settings', () => {
   assert.equal(remote.config(legacy).port, 18081);
   for (const host of ['8.8.8.8', '127.0.0.1', '192.168.01.2', 'shield.local', 'http://10.1.1.2']) {

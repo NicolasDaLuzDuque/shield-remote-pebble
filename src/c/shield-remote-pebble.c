@@ -307,7 +307,13 @@ static void read_foreground(DictionaryIterator *inbox) {
 }
 
 static void read_shortcuts(const Tuple *value) {
-  if (value->type != TUPLE_CSTRING || value->length == 0 || value->length >= 256) return;
+  if (!value || value->type != TUPLE_CSTRING || !value->value ||
+      !value->value->cstring || value->length >= 256) return;
+  if (value->length == 0 || !value->value->cstring[0]) {
+    app_count = 0;
+    if (page == APPS) selection = 0;
+    return;
+  }
   char wire[256];
   snprintf(wire, sizeof(wire), "%s", value->value->cstring);
   uint8_t ids[MAX_APPS];
