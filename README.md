@@ -92,6 +92,6 @@ Enter the fixture address and port in the settings window. Use the emulator's bu
 
 ### Results and release
 
-See [TESTING.md](TESTING.md) for recorded SDK/emulator evidence and the scope that still requires the physical Android TV, watch, and phone. For Appstore submission, use the compiled PBW, the existing UUID in `package.json`, and this description: “Control playback, volume, navigation and apps on Android TV running TV Remote. Requires Android and a trusted home network.” Include an Emery screen capture and set the listing category appropriate to remote controls. [Pebble Appstore publishing guide](https://developer.repebble.com/guides/appstore-publishing/)
+See [TESTING.md](TESTING.md) for recorded SDK/emulator evidence and the scope that still requires the physical Android TV, watch, and phone. For Appstore submission, use the compiled PBW, the existing UUID in `package.json`, and the conservative draft in [docs/store/listing.md](docs/store/listing.md). Include an Emery screen capture and set the listing category appropriate to remote controls. [Pebble Appstore publishing guide](https://developer.repebble.com/guides/appstore-publishing/)
 
 Android TV and Pebble are named for compatibility. This project is independent of Google, Core Devices, and TV Remote.
