@@ -27,24 +27,26 @@ typedef struct {
   Action action;
 } Item;
 
+#define MAX_CONTROLS 9
+#define QUEUE_SIZE 5
+#define VISIBLE_ROWS 4
+#define MAX_APPS 12
+#define MAX_ENABLED 8
+#define MAX_LABEL_BYTES 20
+
 static const Item MORE_ITEMS[] = {
   {"TV navigation", OPEN_NAV}, {"Apps", OPEN_APPS}, {"Refresh status", REFRESH},
   {"Rewind", REWIND}, {"Fast forward", FAST_FORWARD},
 };
 static const Item TV_ITEMS[] = {{"TV Back", TV_BACK}, {"TV Home", TV_HOME}};
-static const char *const APP_NAMES[] = {
-  "Kodi", "Netflix", "YouTube", "Prime Video", "Disney+", "Spotify", "Settings",
-};
-
-#define MAX_CONTROLS 9
-#define QUEUE_SIZE 5
-#define VISIBLE_ROWS 4
+static uint8_t app_ids[MAX_APPS] = {1, 2, 3};
+static char app_labels[MAX_APPS][MAX_LABEL_BYTES + 1] = {"Kodi", "Netflix", "YouTube"};
+static unsigned app_count = 3;
 
 static Window *window;
 static Layer *surface;
 static Page page;
 static int selection;
-static char shortcuts[8] = "123";
 static char foreground[41];
 static const char *feedback = "";
 static bool bluetooth;
@@ -106,7 +108,7 @@ static int item_count(void) {
   switch (page) {
     case MORE: return ARRAY_LENGTH(MORE_ITEMS);
     case TV_MENU: return ARRAY_LENGTH(TV_ITEMS);
-    case APPS: return strlen(shortcuts);
+    case APPS: return app_count;
     default: return 0;
   }
 }
@@ -114,8 +116,7 @@ static int item_count(void) {
 static Item item_at(int index) {
   if (page == MORE) return MORE_ITEMS[index];
   if (page == TV_MENU) return TV_ITEMS[index];
-  int app = shortcuts[index] - '1';
-  return (Item){APP_NAMES[app], LAUNCH_FIRST + app};
+  return (Item){app_labels[index], LAUNCH_FIRST + app_ids[index] - 1};
 }
 
 static const char *title(void) {
@@ -306,12 +307,42 @@ static void read_foreground(DictionaryIterator *inbox) {
 }
 
 static void read_shortcuts(const Tuple *value) {
-  if (value->type != TUPLE_CSTRING || value->length > sizeof(shortcuts)) return;
-  const char *order = value->value->cstring;
-  for (const char *id = order; *id; id++) {
-    if (*id < '1' || *id > '0' + (int)ARRAY_LENGTH(APP_NAMES)) return;
+  if (!value || value->type != TUPLE_CSTRING || value->length >= 256) return;
+  if (value->length == 0) {
+    app_count = 0;
+    if (page == APPS) selection = 0;
+    return;
   }
-  snprintf(shortcuts, sizeof(shortcuts), "%s", order);
+  char wire[256];
+  memcpy(wire, value->value, value->length);
+  wire[value->length] = '\0';
+  uint8_t ids[MAX_APPS];
+  char labels[MAX_APPS][MAX_LABEL_BYTES + 1];
+  unsigned count = 0;
+  char *part = wire;
+  while (*part) {
+    if (count == MAX_ENABLED) return;
+    char *separator = strchr(part, ':');
+    char *next = strchr(part, ';');
+    if (!separator || (next && separator > next) || separator == part) return;
+    *separator = '\0';
+    char *end;
+    long id = strtol(part, &end, 10);
+    if (*end || id < 1 || id > MAX_APPS) return;
+    char *label = separator + 1;
+    if (next) *next = '\0';
+    size_t label_length = strlen(label);
+    if (label_length == 0 || label_length > MAX_LABEL_BYTES) return;
+    for (unsigned i = 0; i < count; i++) if (ids[i] == id) return;
+    ids[count] = id;
+    snprintf(labels[count], sizeof(labels[count]), "%s", label);
+    count++;
+    if (!next) break;
+    part = next + 1;
+  }
+  memcpy(app_ids, ids, count * sizeof(ids[0]));
+  memcpy(app_labels, labels, count * sizeof(labels[0]));
+  app_count = count;
   if (page == APPS) selection = 0;
 }
 

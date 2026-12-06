@@ -3,7 +3,8 @@
 var remote = require('./remote');
 var settingsPage = require('./settings');
 var STATUS = remote.STATUS;
-var STORAGE = 'shield-remote-settings-v1';
+var STORAGE = 'shield-remote-settings-v2';
+var LEGACY_STORAGE = 'shield-remote-settings-v1';
 var settings;
 var revision = 0;
 var backgroundProbe = 0;
@@ -23,7 +24,7 @@ function tellWatch(message) {
 
 function announce(reset) {
   var message = {Connection: settings ? STATUS.configured : STATUS.missing,
-    Shortcuts: settings ? settings.shortcuts : remote.DEFAULT_SHORTCUTS};
+    Shortcuts: settings ? remote.wireShortcuts(settings) : remote.wireShortcuts(remote.defaultConfig())};
   if (reset) message.Reset = 1;
   tellWatch(message);
 }
@@ -39,8 +40,16 @@ function probe() {
 }
 
 Pebble.addEventListener('ready', function () {
-  try { settings = remote.config(JSON.parse(localStorage.getItem(STORAGE))); }
-  catch (error) { settings = null; }
+  try {
+    var stored = JSON.parse(localStorage.getItem(STORAGE));
+    var migrated = remote.migrateConfig(stored);
+    settings = remote.config(migrated);
+    if (settings && migrated !== stored) localStorage.setItem(STORAGE, JSON.stringify(settings));
+    if (!settings) {
+      settings = remote.config(JSON.parse(localStorage.getItem(LEGACY_STORAGE)));
+      if (settings) localStorage.setItem(STORAGE, JSON.stringify(settings));
+    }
+  } catch (error) { settings = null; }
   announce();
   if (settings) probe();
 });
