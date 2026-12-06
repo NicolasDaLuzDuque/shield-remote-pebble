@@ -9,7 +9,7 @@ var APPS = [
   {id: 4, name: 'Prime Video', package: 'com.amazon.amazonvideo.livingroom'},
   {id: 5, name: 'Disney+', package: 'com.disney.disneyplus'},
   {id: 6, name: 'Spotify', package: 'com.spotify.tv.android'},
-  {id: 7, name: 'Settings', package: 'com.android.settings'},
+  {id: 7, name: 'Settings', package: 'com.android.tv.settings'},
   // The stable distributed SmartTube flavor uses this package ID.
   {id: 8, name: 'SmartTube', package: 'org.smarttube.stable'}
 ];
@@ -33,6 +33,18 @@ function validPackage(value) {
 function validLabel(value) {
   return typeof value === 'string' && value === value.trim() && value.length > 0 &&
     !/[\u0000-\u001f\u007f;:]/.test(value) && bytes(value) <= MAX_LABEL_BYTES;
+}
+
+function validHost(value) {
+  if (typeof value !== 'string') return false;
+  var parts = value.trim().split('.');
+  if (parts.length !== 4 || !parts.every(function (part) {
+    return /^(0|[1-9][0-9]{0,2})$/.test(part) && Number(part) <= 255;
+  })) return false;
+  var first = Number(parts[0]);
+  var second = Number(parts[1]);
+  return first === 10 || (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168);
 }
 
 function builtinApps(enabled, order) {
@@ -77,18 +89,29 @@ function normalizeApps(input) {
   return apps;
 }
 
+function migrateConfig(input) {
+  if (!input || !Array.isArray(input.apps)) return input;
+  var changed = false;
+  var apps = input.apps.map(function (app) {
+    if (!app || app.id !== 7 || app.package !== 'com.android.settings') return app;
+    changed = true;
+    var corrected = {};
+    Object.keys(app).forEach(function (key) { corrected[key] = app[key]; });
+    corrected.package = 'com.android.tv.settings';
+    return corrected;
+  });
+  if (!changed) return input;
+  var migrated = {};
+  Object.keys(input).forEach(function (key) { migrated[key] = input[key]; });
+  migrated.apps = apps;
+  return migrated;
+}
+
 function config(input) {
   if (!input || typeof input.host !== 'string') return null;
   var host = input.host.trim();
   var port = String(input.port).trim();
-  var parts = host.split('.');
-  if (parts.length !== 4 || !parts.every(function (part) {
-    return /^(0|[1-9][0-9]{0,2})$/.test(part) && Number(part) <= 255;
-  })) return null;
-  var first = Number(parts[0]);
-  var second = Number(parts[1]);
-  if (!(first === 10 || (first === 172 && second >= 16 && second <= 31) ||
-      (first === 192 && second === 168))) return null;
+  if (!validHost(host)) return null;
   if (!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535) return null;
   var apps = normalizeApps(input);
   if (!apps) return null;
@@ -165,6 +188,6 @@ function request(settings, action, runtime, callback) {
 }
 
 module.exports = {APPS: APPS, MAX_APPS: MAX_APPS, MAX_ENABLED: MAX_ENABLED, MAX_LABEL_BYTES: MAX_LABEL_BYTES,
-  STATUS: STATUS, defaultConfig: defaultConfig, config: config, validPackage: validPackage,
+  STATUS: STATUS, defaultConfig: defaultConfig, migrateConfig: migrateConfig, config: config, validHost: validHost, validPackage: validPackage,
   _bytes: bytes, _validLabel: validLabel, _builtinApps: builtinApps, _normalizeApps: normalizeApps,
   wireShortcuts: wireShortcuts, route: route, decode: decode, request: request};

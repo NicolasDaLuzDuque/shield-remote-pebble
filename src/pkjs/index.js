@@ -41,7 +41,10 @@ function probe() {
 
 Pebble.addEventListener('ready', function () {
   try {
-    settings = remote.config(JSON.parse(localStorage.getItem(STORAGE)));
+    var stored = JSON.parse(localStorage.getItem(STORAGE));
+    var migrated = remote.migrateConfig(stored);
+    settings = remote.config(migrated);
+    if (settings && migrated !== stored) localStorage.setItem(STORAGE, JSON.stringify(settings));
     if (!settings) {
       settings = remote.config(JSON.parse(localStorage.getItem(LEGACY_STORAGE)));
       if (settings) localStorage.setItem(STORAGE, JSON.stringify(settings));
