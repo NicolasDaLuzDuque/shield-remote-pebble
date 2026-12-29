@@ -7,6 +7,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 
+def valid_command(path):
+    if re.fullmatch(r"/api/key/(85|24|25|164|19|20|21|22|23|4|3|89|90)", path):
+        return True
+    if not path.startswith("/api/launch/"):
+        return False
+    name = path.removeprefix("/api/launch/")
+    # Older watch builds sent aliases; current builds use remote.js validPackage().
+    if name in {"kodi", "netflix", "youtube", "prime", "disney", "spotify", "settings"}:
+        return True
+    return len(name) <= 160 and re.fullmatch(
+        r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", name
+    ) is not None
+
+
 def make_handler(mode):
     class Handler(BaseHTTPRequestHandler):
         def reply(self, status, data):
@@ -34,10 +48,7 @@ def make_handler(mode):
             self.reply(500, {"ok": False, "error": "ADB not connected — enable ADB over network"})
 
         def do_POST(self):
-            if not re.fullmatch(
-                r"/api/(key/(85|24|25|164|19|20|21|22|23|4|3|89|90)"
-                r"|launch/(kodi|netflix|youtube|prime|disney|spotify|settings))", urlsplit(self.path).path
-            ):
+            if not valid_command(urlsplit(self.path).path):
                 self.reply(404, {"ok": False})
             elif mode == "adb":
                 self.adb_error()

@@ -20,6 +20,7 @@ Run these commands from the repository root with the toolchain active. You’ll 
 ```sh
 pebble --version
 node --test
+python3 -B -m unittest discover -s tests
 pebble build
 pbw="build/$(basename "$PWD").pbw"
 unzip -t "$pbw"

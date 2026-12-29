@@ -11,7 +11,14 @@ Other TVs, video players and audio systems may respond differently. See [compati
 
 ## Automated and build checks
 
-Run `node --test` from the repository root. See [building](docs/building.md) for toolchain setup and package checks.
+Run both suites from the repository root with Node.js and Python 3.9 or later:
+
+```sh
+node --test
+python3 -B -m unittest discover -s tests
+```
+
+The [fixture tests](tests/test_mock_tv_remote.py) send HTTP requests through a local socket pair. They use the companion’s actual route builder for every built-in shortcut and a custom app. No listening port, emulator or TV is needed. See [building](docs/building.md) for toolchain setup and package checks.
 
 The release-preparation run passed 24 tests. They cover shortcut migration and persistence, SmartTube defaults, package and Unicode label validation, saving and launching custom apps, settings form validation and accessibility, configuration changes during requests, duplicate messages, Fetch/XHR handling, watch protocol limits, branding and launcher icon format.
 
@@ -45,7 +52,7 @@ pebble emu-app-config --emulator emery
 
 Enter the fixture address and port in the settings window. Use the emulator's buttons or run `pebble emu-button --emulator emery click select`. For a long press, add `--duration 650`. In the fixture output check each HTTP request and confirm there is exactly one POST per accepted action, including long presses. Try fixture modes `--mode adb`, `asleep`, `invalid`, and `slow`. Stop the fixture to test an unreachable server. Override the fixture port and change the watchapp settings to match. Use `pebble emu-bt-connection --emulator emery --connected no` and then `yes` to simulate reattachment.
 
-**Fixture limitation:** The mock accepts old shortcut names such as `/api/launch/kodi`. The current app sends package IDs such as `/api/launch/org.xbmc.kodi`, so the mock returns 404 for those requests. Use the fixture to check key presses and status, and [the automated tests](tests/remote.test.js) to check shortcut requests. Confirm actual launches on a TV.
+For **More → Apps**, check that Kodi sends `POST /api/launch/org.xbmc.kodi`. Try a custom shortcut too: a Jellyfin shortcut configured as `org.jellyfin.androidtv` should send `POST /api/launch/org.jellyfin.androidtv`. Both should return 200 in normal mode. The fixture still accepts the original aliases for older builds. It acknowledges requests without starting apps or changing the simulated foreground app. Confirm actual launches on a TV.
 
 ## Physical acceptance on Pebble Time 2
 
