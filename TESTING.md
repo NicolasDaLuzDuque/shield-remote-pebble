@@ -1,22 +1,62 @@
-# Verification report
+# Testing Pebble TV Remote
 
-The custom shortcut integration was unit-tested and built on December 2, 2026 with Pebble Tool 5.3.0 and SDK 4.44. Except for the specifically recorded real-hardware result below, the integration corrections in this worktree have not been installed in an emulator or on physical hardware. Media/navigation, launcher, response-error, Bluetooth, proxy, and screenshot observations below are historical results from before this correction. The embedded manifest declares `LocalNetwork` as its sole Pebble permission.
+## On the watch
 
-| Check | Result |
+I’ve used Pebble TV Remote regularly on a physical **Pebble Time 2** with an **NVIDIA Shield** since before the first release. That’s everyday use of the app, not just an emulator run. The checks below record specific results for individual builds; they aren’t a complete list of what I’ve used.
+
+- **Launcher:** the icon fix was confirmed on the watch.
+- **Empty shortcut list:** I installed the [v0.2.0 watch package](https://github.com/NicolasDaLuzDuque/shield-remote-pebble/releases/tag/v0.2.0) and confirmed that disabling every shortcut correctly clears the Apps list. The tested file was `pebble-tv-remote-0.2.0-integrated.pbw` (SHA-256 `9fa0130e12bccbf067ffd904d25b48603e3c684c5df2412f99e7630c092ee0a0`).
+
+Other TVs, video players and audio systems may respond differently. See [compatibility](docs/compatibility.md).
+
+## Automated and build checks
+
+Run `node --test` from the repository root. See [building](docs/building.md) for toolchain setup and package checks.
+
+The release-preparation run passed 24 tests. They cover shortcut migration and persistence, SmartTube defaults, package and Unicode label validation, saving and launching custom apps, settings form validation and accessibility, configuration changes during requests, duplicate messages, Fetch/XHR handling, watch protocol limits, branding and launcher icon format.
+
+The integration build used Pebble Tool 5.3.0 and SDK 4.44. The PBW passed `unzip -t` and retained the app UUID and `LocalNetwork` permission. The launcher test checks a 24 × 24 indexed 1-bit mask with a transparent background and opaque black glyph for inversion.
+
+## Earlier emulator results
+
+These checks used a simulated TV with Kodi in the foreground, before the final shortcut corrections. The test environment used a loopback proxy to reach the fixture. The installed app talks directly from the phone to the TV.
+
+- Saving a private IPv4 address, port 18081 and a custom order produced the expected requests, status and shortcuts. YouTube, Kodi and Netflix each generated one launch request in that order.
+- Play/pause, volume, mute, all four directions, OK, TV Back and TV Home generated one POST per accepted press or hold. Long presses didn’t also trigger short presses.
+- Display off, ADB disconnected, unreachable server, unexpected reply and timeout produced distinct feedback. The slow fixture received one POST and the watch reported **Result unknown**.
+- The emulator kept its JavaScript bridge attached during a simulated Bluetooth disconnect. That experiment was inconclusive; use a physical disconnect to check recovery and command replay.
+
+![Earlier media screen](docs/screenshots/media.png) ![TV navigation](docs/screenshots/navigation.png)
+
+## Repeat the emulator checks
+
+Use an isolated development network and a free port. Start the [mock TV](tests/mock_tv_remote.py) in one terminal, replacing `YOUR_PRIVATE_IPV4` with the development machine’s private IPv4 address:
+
+```sh
+python3 tests/mock_tv_remote.py --bind YOUR_PRIVATE_IPV4 --port 18081
+```
+
+In another terminal, with the [built package](docs/building.md) and SDK available:
+
+```sh
+pebble install --emulator emery
+pebble emu-app-config --emulator emery
+```
+
+Enter the fixture address and port in the settings window. Use the emulator's buttons or run `pebble emu-button --emulator emery click select`. For a long press, add `--duration 650`. In the fixture output check each HTTP request and confirm there is exactly one POST per accepted action, including long presses. Try fixture modes `--mode adb`, `asleep`, `invalid`, and `slow`. Stop the fixture to test an unreachable server. Override the fixture port and change the watchapp settings to match. Use `pebble emu-bt-connection --emulator emery --connected no` and then `yes` to simulate reattachment.
+
+**Fixture limitation:** The mock accepts old shortcut names such as `/api/launch/kodi`. The current app sends package IDs such as `/api/launch/org.xbmc.kodi`, so the mock returns 404 for those requests. Use the fixture to check key presses and status, and [the automated tests](tests/remote.test.js) to check shortcut requests. Confirm actual launches on a TV.
+
+## Physical acceptance on Pebble Time 2
+
+Use this checklist for a new build or setup. These are expected results, not a claim that every combination was tested. Record the watch, phone, TV, app versions, package checksum and actual results separately.
+
+| Test | Expected outcome |
 | --- | --- |
-| `node --test` | Release-preparation run: 24 passed, including generated editor inline validation and accessible markup. Covers v1→v2 shortcut migration and restart persistence, SmartTube stable defaults, strict package and Unicode-label validation, edited custom-app save/load/launch, generated settings-form submission, pending request/probe configuration races, duplicate AppMessage suppression, Fetch/XHR HTTP handling, and bounded watch protocol packing. |
-| Launcher icon static validation | Historical: `node --test tests/launcher-icon.test.js` verifies the menu icon is a nonempty 24×24 indexed 1-bit mask with a transparent background and opaque black glyph for launcher inversion. Historical physical-watch result: the launcher icon fix works. |
-| Build and package validation | Historical integration build: SDK 4.44 built `build/shield-remote-pebble.pbw`; `unzip -t` passed and its manifest contained the existing UUID and the `LocalNetwork` permission. This report does not claim a new package or physical test for the current worktree. |
-| Emulator behavior | Historical result: the bundled settings page opened from the emulator. Submitting a private address, port 18081 and shortcut order YouTube → Kodi → Netflix produced the expected requests, status, and order. |
-| Media and navigation buttons (historical emulator) | One POST per accepted press or hold for Play/Pause, Volume Up/Down, Mute, D-pad Up/Down/Left/Right, OK, TV Back, and TV Home. Long presses produced no corresponding short-press action. |
-| Launcher (historical emulator) | The fixture received one POST each for YouTube, Kodi, and Netflix, in the configured order. |
-| Server and response errors (historical emulator) | Verified display-off status, ADB disconnected, unreachable server, unexpected reply, and timeout feedback. The slow fixture saw exactly one POST, and the watch reported the result as unknown. |
-| Bluetooth toggle (historical emulator) | Attempted. The SDK emulator kept its PebbleKit JS bridge attached and delivered a command during the simulated disconnect, so this check needs a real watch and phone. |
-| Real hardware | The user physically installed `build/pebble-tv-remote-0.2.0-integrated.pbw` from candidate `9fa0130e12bccbf067ffd904d25b48603e3c684c5df2412f99e7630c092ee0a0` and confirmed the “no apps” case correctly. This is the only reported physical result for that candidate; it does not establish other control, connectivity, device, or compatibility behavior. The existing launcher-icon fix was also historically tested on a watch. The emulator fixture cannot verify Android WebView LAN access on a phone, actual media playback, CEC or soundbar volume, or Time 2 touchscreen behavior. Follow the [physical acceptance checklist](README.md#physical-acceptance-on-pebble-time-2). |
-
-The emulator's companion reached the HTTP fixture through a loopback test proxy in the isolated test environment. The fixture recorded requests addressed to the configured private IPv4 and custom port. The proxy was test-only. Normal hardware use connects directly from the phone to TV Remote.
-
-Emery captures use the mock TV Remote fixture's Kodi foreground state.
-
-![Media screen](docs/screenshots/media.png)
-![TV navigation screen](docs/screenshots/navigation.png)
+| Kodi, Netflix, and YouTube, each with a video playing | Tap SELECT twice with a pause between presses. Playback pauses and resumes on the Android TV. Confirm audio output and phone playback are unaffected except for the intended controls. |
+| Volume and mute with the normal TV/soundbar setup | UP/DOWN change volume as routed by Android TV. Holding DOWN toggles mute once. HDMI-CEC and passthrough can change which device handles volume. |
+| Android TV Home and Settings | Navigate vertically and horizontally, press OK, then test TV Back/Home. Repeat using touch, then with touch disabled. |
+| Shortcuts | Hide and reorder a shortcut, reopen the list, and launch configured apps. Check the reported foreground app where available. |
+| Android TV asleep, TV Remote stopped, or Wi-Fi unavailable | Expect display-off or a clear reachability/error state. Repeat after restoring access. |
+| Bluetooth disconnected and reconnected | Expect phone-disconnected feedback. Reconnect and verify that a new press works without replaying older presses. |
+| Alternative TV Remote port | Point settings at the configured HTTP port and confirm the startup probe and a media command. |
